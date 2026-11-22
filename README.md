@@ -54,11 +54,11 @@ Click the **QoL** icon in the main menu, or press **Escape** in game, to open th
 - **Game timer**: total game time, kept if you disconnect and reconnect.
 - **Pause menu**: Escape opens the mod settings, with the game's sound sliders, RESUME and LEAVE GAME.
 - **Login fix**: waits for Steam to validate the login ticket before sending it, and retries more. It also tells you when Steam itself is offline (a common cause of being stuck on "Authorizing...").
-- **Offline test game**: from the PLAY menu, a fake local game with 5 to 10 bots that plays every phase (talk, proposals, votes, missions), to try everything without the server.
+- **Offline test game**: from the PLAY menu, a fake local game with 5 to 10 bots in the game mode of your choice (DEFAULT, BLIND HACKER, MAINFRAME, or PAYLOAD with the Payload mod) that plays every phase (talk, proposals, votes, missions), to try everything without the server.
 
 ## Payload
 
-A game mode for custom lobbies of 7 players or more: **MAINFRAME with one more role, the Payload**. The Payload is an agent who knows two names: one is the Admin, the other is the Scriptie, but not which is which. The game server doesn't know this role, so the mods hand it out themselves through the chat. **Every player needs the Payload mod** (tick it in the launcher, it is off by default).
+A game mode for custom lobbies of 7 players or more: **MAINFRAME with one more role, the Payload**. The Payload is an agent who knows two names: one is the Admin, the other is the Scriptie, but not which is which. The game server doesn't know this role, so the mods hand it out themselves through the chat. **Every player needs the Payload mod** (ticked by default in the launcher).
 
 - The host picks **Payload** in GAME MODE (the server sees a normal MAINFRAME game; the host's mod tells the other mods in the lobby chat).
 - When the game starts, every mod posts a short coded `[PAYLOAD] ...` message. The Admin's mod picks a regular agent as the Payload; the Payload then sees their role at the top left, and the two players as "Admin or Scriptie".
@@ -72,7 +72,7 @@ Untick a mod in the launcher to stop loading it, or untick **MODS ENABLED** to p
 ## For developers
 
 - `QualityOfLife/`: the BepInEx 5 plugin (C#, Harmony patches, uGUI built at runtime).
-- `Payload/`: the Payload game mode plugin (works with or without QualityOfLife; its offline test game becomes a MAINFRAME game with Payload bots when both are installed).
+- `Payload/`: the Payload game mode plugin (works with or without QualityOfLife; with both installed, the offline test game offers a PAYLOAD mode where you are the Payload).
 - `Launcher/`: the launcher (WinForms, .NET Framework 4.8, no install needed).
 - `tools/make-release.ps1`: builds both and writes `dist/` (files + `manifest.json` with versions and SHA-256). Publish them as a GitHub release; the launcher reads `releases/latest/download/manifest.json`.
 

@@ -526,8 +526,6 @@ namespace QualityOfLife
         public static int[] Hackers => Sandbox.HackerSeats;
         /// <summary>Roles MAINFRAME de la partie de test (-1 si absent).</summary>
         public static int AdminSlot => Sandbox.AdminSeat;
-        /// <summary>Commande de test "sandbox 7 payload me" : le Payload est toi (pour verifier son interface).</summary>
-        public static bool TestPayloadIsLocal { get; set; }
         public static int ScriptieSlot => Sandbox.ScriptieSeat;
         public static int[] Bots => Sandbox.BotSeats;
         public static void BotChat(int slot, string text) => Sandbox.BotChat(slot, text);

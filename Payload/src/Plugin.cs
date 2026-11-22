@@ -16,7 +16,7 @@ namespace Payload
         public const string Guid = "plimpton.mindnight.payload";
         public const string Name = "Payload";
         public const string Author = "Plimpton";
-        public const string Version = "0.1.3";
+        public const string Version = "0.1.4";
     }
 
     /// <summary>

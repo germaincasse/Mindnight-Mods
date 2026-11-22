@@ -40,7 +40,6 @@ namespace MindnightModsLauncher
                 Id = "Payload", Name = "Payload", Author = "Plimpton",
                 File = "Payload.dll", Folder = "Payload",
                 Description = "MAINFRAME + Payload role (all players need it)",
-                DefaultOn = false,
             },
         };
 

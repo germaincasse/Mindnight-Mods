@@ -57,9 +57,8 @@ namespace Payload
             // roles MAINFRAME tires par la partie de test (Admin parmi les agents, Scriptie a partir de 7 joueurs)
             int admin = Get<int>("AdminSlot");
             int scriptie = Get<int>("ScriptieSlot");
-            // l'Admin choisit le Payload au hasard parmi les agents simples (toi compris)
-            var agents = bots.Where(b => !hackers.Contains(b) && b != admin).Concat(new[] { local }).ToList();
-            int payload = Get<bool>("TestPayloadIsLocal") ? local : agents[rng.Next(agents.Count)];
+            // partie de test : tu es toujours le Payload, pour voir son interface (en vraie partie, l'Admin tire au hasard)
+            int payload = local;
             Plugin.Log.LogInfo($"Payload (test game): Admin = slot {admin}, Scriptie = slot {scriptie}, Payload = slot {payload} (you are slot {local}).");
 
             float t0 = Time.time;
