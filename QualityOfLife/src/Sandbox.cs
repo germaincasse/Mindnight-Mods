@@ -41,6 +41,8 @@ namespace QualityOfLife
         private static int players = 7;
         private static string[] names;
         private static int[] hackers;
+        // Roles MAINFRAME (partie de test en MAINFRAME ou PAYLOAD) : -1 si absent
+        private static int adminSeat = -1, scriptieSeat = -1, nukerSeat = -1;
 
         public static bool CanStart => !Active && !Game.Active && NetworkManager.Instance != null
             && NetworkManager.Instance.CurrentState != NetworkState.InGame;
@@ -169,6 +171,8 @@ namespace QualityOfLife
         internal static int LocalSeat => LocalSlot;
         internal static int FirstSeat => FirstSlot;
         internal static int[] HackerSeats => hackers ?? new int[0];
+        internal static int AdminSeat => adminSeat;
+        internal static int ScriptieSeat => scriptieSeat;
         internal static int[] BotSeats => Active ? BotSlots().ToArray() : new int[0];
         internal static void BotChat(int slot, string text) => Chat(slot, text);
 
@@ -238,6 +242,17 @@ namespace QualityOfLife
             for (int i = 0; i < n; i++) names[i] = i == LocalSlot ? LocalName() : botNames[b++ % botNames.Length];
             int hc = HackerCount(n);
             hackers = BotSlots().OrderBy(_ => rng.Next()).Take(hc).OrderBy(s => s).ToArray();
+            adminSeat = scriptieSeat = nukerSeat = -1;
+            if (Mode == ModeMainframe || Mode == ModePayload)
+            {
+                // un Admin parmi les agents (bots), un Nuker parmi les hackers, un Scriptie a partir de 7 joueurs
+                var agentBots = BotSlots().Where(s => !hackers.Contains(s)).ToList();
+                if (agentBots.Count > 0) adminSeat = agentBots[rng.Next(agentBots.Count)];
+                var shuffled = hackers.OrderBy(_ => rng.Next()).ToList();
+                if (shuffled.Count > 0) nukerSeat = shuffled[0];
+                if (n >= PayloadMinPlayers && shuffled.Count > 1) scriptieSeat = shuffled[1];
+                Plugin.Log.LogInfo($"Sandbox MAINFRAME roles: Admin slot {adminSeat}, Nuker slot {nukerSeat}, Scriptie slot {scriptieSeat}.");
+            }
             var sizes = MissionSizes(n);
             var minHacks = new[] { 1, 1, 1, n >= 7 ? 2 : 1, 1 };
             int first = FirstSlot;
@@ -303,7 +318,8 @@ namespace QualityOfLife
             var pm = Game.PM;
             yield return Wait(2.5f);
             if (!Alive || pm == null) yield break;
-            pm.ui.pnlIntroGood.transform.parent.gameObject.SetActive(false);
+            // en mode PAYLOAD, on laisse le panneau d'intro ouvert (le mod Payload l'adapte) : on le ferme avec OK
+            if (Mode != ModePayload) pm.ui.pnlIntroGood.transform.parent.gameObject.SetActive(false);
             pm.ui.topDashboard.ShowStartGameState();
             Toast.Show("Offline test game: the bots play every phase with you. F9 ends the game.", 8f);
 
@@ -437,11 +453,15 @@ namespace QualityOfLife
             if (Active && Game.Active && !ended) EndGame(true);
         }
 
+        private static GuyRole RoleOf(int slot) =>
+            slot == adminSeat ? GuyRole.Admin : slot == nukerSeat ? GuyRole.Nuker : slot == scriptieSeat ? GuyRole.Scriptie
+            : hackers.Contains(slot) ? GuyRole.Hacker : GuyRole.Agent;
+
         private static void EndGame(bool hackersWon)
         {
             ended = true;
             var roles = Enumerable.Range(0, players)
-                .Select(i => new SlotRole { Slot = i, Role = hackers.Contains(i) ? GuyRole.Hacker : GuyRole.Agent })
+                .Select(i => new SlotRole { Slot = i, Role = RoleOf(i) })
                 .ToArray();
             Inject(new GameEndPacket
             {
@@ -504,6 +524,11 @@ namespace QualityOfLife
         public static int LocalSlot => Sandbox.LocalSeat;
         public static int FirstSlot => Sandbox.FirstSeat;
         public static int[] Hackers => Sandbox.HackerSeats;
+        /// <summary>Roles MAINFRAME de la partie de test (-1 si absent).</summary>
+        public static int AdminSlot => Sandbox.AdminSeat;
+        /// <summary>Commande de test "sandbox 7 payload me" : le Payload est toi (pour verifier son interface).</summary>
+        public static bool TestPayloadIsLocal { get; set; }
+        public static int ScriptieSlot => Sandbox.ScriptieSeat;
         public static int[] Bots => Sandbox.BotSeats;
         public static void BotChat(int slot, string text) => Sandbox.BotChat(slot, text);
     }

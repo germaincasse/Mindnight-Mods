@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using HarmonyLib;
 using Mindnight;
 using Mindnight.Data;
@@ -37,11 +38,15 @@ namespace Payload
 
         public static MatchType LastMatchType = MatchType.Custom;
 
+        // Debut des tours de messages, apres le debut de la partie (secondes)
+        public const float Round2 = 1.5f, Round3 = 2.8f;
+
         private static bool active;
         private static string gameKey;
         private static int adminSlot = -1, scriptieSlot = -1, payloadSlot = -1, ackSlot = -1;
-        private static bool ackOk, uiShown;
+        private static bool ackOk, uiShown, gameEnded;
         private static int chosenPayload = -1;   // choix de l'Admin, garde si on relance la distribution
+        private static readonly HashSet<int> heardFrom = new HashSet<int>(); // joueurs dont le mod a parle
         private static float lastStart = -100f;
         private static Coroutine routine;
         private static readonly System.Random rng = new System.Random();
@@ -83,6 +88,7 @@ namespace Payload
             active = true;
             gameKey = key;
             chosenPayload = -1;
+            gameEnded = false;
             StartExchange(pm);
             if (SandboxBridge.PayloadSelected) Plugin.Instance.StartCoroutine(SandboxBridge.PlayBots(pm));
             Plugin.Log.LogInfo("Payload: Payload game, starting the exchange.");
@@ -99,6 +105,7 @@ namespace Payload
         {
             adminSlot = scriptieSlot = payloadSlot = ackSlot = -1;
             ackOk = false;
+            heardFrom.Clear();
             lastStart = Time.time;
             if (routine != null) Plugin.Instance.StopCoroutine(routine);
             routine = Plugin.Instance.StartCoroutine(Run(pm));
@@ -127,8 +134,8 @@ namespace Payload
             float t0 = Time.time;
             int me = pm.localGuy != null ? pm.localGuy.Slot : -1;
 
-            // 1. chacun dit ce qu'il est, dans le desordre
-            yield return new WaitForSeconds(Rand(0.3f, 1.5f));
+            // 1. chacun dit ce qu'il est, dans le desordre (tout de suite)
+            yield return new WaitForSeconds(Rand(0.2f, 0.5f));
             if (!Alive(pm)) yield break;
             var role = pm.GameSession.LocalGuyRole;
             if (role == GuyRole.Admin)
@@ -141,29 +148,54 @@ namespace Payload
             else if (role == GuyRole.Scriptie) yield return Send(Encode(Kind.Scriptie, -1));
             else yield return Send(Encode(Kind.Nothing, -1));
 
-            // 2. deux secondes apres la fin du premier tour : le Payload confirme
-            float round2 = t0 + 3.5f + Rand(0f, 0.5f);
+            // 2. une seconde apres le premier tour : le Payload confirme
+            float round2 = t0 + Round2;
             while (Time.time < round2) { if (!Alive(pm)) yield break; yield return null; }
             if (me >= 0 && payloadSlot == me)
                 yield return Send(Encode(adminSlot >= 0 && scriptieSlot >= 0 ? Kind.PayloadReady : Kind.PayloadMissing, -1));
             else yield return Send(Encode(Kind.Nothing, -1));
 
             // 3. le joueur numero 1 (premier proposeur) annonce le resultat
-            float round3 = t0 + 6.5f;
+            float round3 = t0 + Round3;
             while (Time.time < round3) { if (!Alive(pm)) yield break; yield return null; }
             if (me >= 0 && me == pm.GameSession.FirstPlayer) yield return Send(ReadyText());
             routine = null;
         }
 
-        /// <summary>Annonce en clair du joueur numero 1 (le chat du jeu limite les messages a 140 caracteres).</summary>
+        /// <summary>
+        /// Annonce en clair du joueur numero 1 (le chat du jeu limite les messages a 140 caracteres). Un joueur dont le
+        /// mod n'a envoye aucun message n'a pas le mod Payload : on le nomme.
+        /// </summary>
         public static string ReadyText()
         {
-            if (ackSlot >= 0 && ackOk) return Prefix + "Payload mode is ready.";
+            var pm = PlayManager.Instance;
+            var missing = pm == null ? new List<string>()
+                : pm.GuysList.Where(g => !heardFrom.Contains(g.Slot)).OrderBy(g => g.Slot).Select(g => g.Username).ToList();
+            if (ackSlot >= 0 && ackOk)
+                return Fit(Prefix + "Payload mode is ready.", missing.Count > 0 ? " Without the Payload mod: " : null, missing, ".");
+            if (missing.Count > 0)
+                return Fit(Prefix + "The Payload role was not handed out. No Payload mod: ", "", missing, ". Type " + RetryCommand + " to retry.");
             string why = adminSlot < 0 ? "no answer from the Admin's mod"
                 : scriptieSlot < 0 ? "no answer from the Scriptie's mod"
                 : ackSlot < 0 ? "no answer from the Payload's mod"
                 : "the Payload did not get both names";
             return Prefix + "The Payload role was not handed out correctly (" + why + "). Type " + RetryCommand + " to try again.";
+        }
+
+        /// <summary>Message + liste de noms, raccourcie avec "..." pour tenir dans les 140 caracteres du chat.</summary>
+        private static string Fit(string head, string listLabel, List<string> names, string tail)
+        {
+            if (listLabel == null || names.Count == 0) return head;
+            const int max = 140;
+            var sb = new StringBuilder(head + listLabel);
+            for (int i = 0; i < names.Count; i++)
+            {
+                string next = (i > 0 ? ", " : "") + names[i];
+                if (sb.Length + next.Length + tail.Length + 5 > max) { sb.Append(", ..."); break; }
+                sb.Append(next);
+            }
+            sb.Append(tail);
+            return sb.Length <= max ? sb.ToString() : sb.ToString().Substring(0, max);
         }
 
         private static bool Alive(PlayManager pm) => active && PlayManager.Instance == pm && pm != null;
@@ -191,6 +223,7 @@ namespace Payload
             }
             if (!active || !packet.Message.StartsWith(Prefix)) return;
             if (!Decode(packet.Message, out var kind, out int data)) return;
+            heardFrom.Add(packet.Slot);
             switch (kind)
             {
                 case Kind.Admin:
@@ -207,6 +240,24 @@ namespace Payload
                     break;
             }
             ShowUi();
+        }
+
+        /// <summary>Debut de la fin de partie (avant que le jeu n'affiche les roles) : on ferme aussi l'intro si elle est ouverte.</summary>
+        public static void BeforeGameEnd()
+        {
+            gameEnded = true;
+            var intro = PlayManager.Instance?.ui?.pnlIntroGood;
+            if (active && intro != null && intro.transform.parent.gameObject.activeSelf) intro.transform.parent.gameObject.SetActive(false);
+        }
+
+        /// <summary>Nom colore pour un texte Unity classique (les noms du jeu contiennent des balises propres a TextMeshPro).</summary>
+        private static string PlainColoredName(Guy g) => PlayerColors.GuyName(g).Replace("<noparse>", "").Replace("</noparse>", "");
+
+        /// <summary>Ecran de fin : le Payload a son icone a la place de celle des agents.</summary>
+        public static void OnTeamLogo(Guy g, GuyRole role, bool show)
+        {
+            if (!active || !gameEnded || !show || role != GuyRole.Agent || g == null || g.Slot != payloadSlot || g.teamLogo == null) return;
+            g.teamLogo.sprite = Icons.Payload();
         }
 
         /// <summary>Fin de partie : tout le monde voit qui etait le Payload (message local, rien n'est envoye).</summary>
@@ -269,7 +320,33 @@ namespace Payload
                 panel.Items.Add(item);
             }
             if (pm.ui.txtHackersInSystem != null) pm.ui.txtHackersInSystem.transform.SetAsLastSibling();
+            ShowIntro(pm, both.ToArray());
             Plugin.Log.LogInfo("Payload: you are the Payload.");
+        }
+
+        /// <summary>
+        /// Panneau d'introduction du role (celui qui dit "Agent") remplace par sa version Payload, et reaffiche
+        /// si le joueur l'avait deja ferme avec OK.
+        /// </summary>
+        private static void ShowIntro(PlayManager pm, Guy[] names)
+        {
+            var intro = pm.ui.pnlIntroGood;
+            if (intro == null) return;
+            string description = "You are an agent who also knows two names: one is the Admin, the other is the Scriptie. You don't know which is which.\n\n"
+                + "Admin or Scriptie: " + string.Join(", ", names.Select(PlainColoredName).ToArray()) + "\n\n"
+                + "Help the agents secure 3 nodes, and keep the Admin's true identity hidden from the hackers.";
+            if (!string.IsNullOrEmpty(intro.sContentTemplate) && intro.txtMain != null)
+            {
+                // "You are an <color>$ROLE</color>" : "a Payload" (le modele du jeu est ecrit pour "an Agent")
+                string template = Regex.Replace(intro.sContentTemplate, @"\b[Aa]n(\s+(?:<[^>]+>\s*)*)\$ROLE", m => (m.Value[0] == 'A' ? "A" : "a") + m.Groups[1].Value + "$ROLE");
+                intro.txtMain.text = template.Replace("$ROLE", "Payload").Replace("$DescriptionRole", description);
+                intro.SetHackerNumber(pm.GameSession.HackersAmount);
+                var area = intro.txtMain.transform.parent as RectTransform;
+                if (area != null) area.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 666f);
+            }
+            if (pm.ui.pnlIntroBad != null) pm.ui.pnlIntroBad.gameObject.SetActive(false);
+            intro.gameObject.SetActive(true);
+            intro.transform.parent.gameObject.SetActive(true);
         }
 
         // ------------------------------------------------------------------ codage "[PAYLOAD] XXXXXXXXXXXXXXXX"
@@ -388,7 +465,15 @@ namespace Payload
     [HarmonyPatch(typeof(PlayManager), "OnGameEnd")]
     internal static class Patch_GameEnd
     {
+        private static void Prefix() => Plugin.Safe("payload end start", PayloadGame.BeforeGameEnd);
         private static void Postfix() => Plugin.Safe("payload end", PayloadGame.OnGameEnd);
+    }
+
+    [HarmonyPatch(typeof(Guy), nameof(Guy.ShowTeamLogo))]
+    internal static class Patch_TeamLogo
+    {
+        private static void Postfix(Guy __instance, GuyRole role, bool show) =>
+            Plugin.Safe("payload logo", () => PayloadGame.OnTeamLogo(__instance, role, show));
     }
 
     [HarmonyPatch(typeof(PlayManager), "OnDestroy")]

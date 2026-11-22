@@ -72,7 +72,7 @@ namespace QualityOfLife
             TimestampSeconds = Add(cfg, CatChat, "Chat", "TimestampSeconds", false, "  WITH SECONDS", "Timestamps as HH:MM:SS instead of HH:MM");
             ChatTextSize = AddSlider(cfg, CatChat, "Chat", "TextSize", 100, 80, 200, 5, "%", "CHAT TEXT SIZE", "Size of the chat messages");
 
-            GameTimer = Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration, kept across reconnections");
+            GameTimer = Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration");
 
             AuthFix = Add(cfg, CatGame, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
 

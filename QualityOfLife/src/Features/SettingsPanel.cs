@@ -176,44 +176,57 @@ namespace QualityOfLife
         }
 
         /// <summary>
-        /// Encart en jeu, colle a droite du panneau : les 4 reglages de son du menu du jeu (en plus petit),
-        /// REPRENDRE et QUITTER LA PARTIE (qui passe par la confirmation du jeu).
+        /// En jeu, a droite du panneau : un encart SOUND (les 4 reglages de son du jeu, en plus petit), et en dessous,
+        /// a part, REPRENDRE et QUITTER LA PARTIE (qui passe par la confirmation du jeu).
         /// </summary>
         private static void BuildGameBox(RectTransform panel)
         {
-            var boxImg = UIKit.Image(panel, "GameBox", PixelArt.PanelFrame(), Color.white, true);
-            gameBox = boxImg.rectTransform;
+            gameBox = UIKit.Rect("GameBox", panel);
             gameBox.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             gameBox.Place(new Vector2(1f, 1f), new Vector2(0f, 1f), new Vector2(14f, 0f), new Vector2(270f, 0f));
-            var vl = gameBox.gameObject.AddComponent<VerticalLayoutGroup>();
-            vl.padding = new RectOffset(18, 18, 14, 18);
-            vl.spacing = 4;
-            vl.childControlWidth = true;
-            vl.childControlHeight = true;
-            vl.childForceExpandWidth = true;
-            vl.childForceExpandHeight = false;
+            var col = gameBox.gameObject.AddComponent<VerticalLayoutGroup>();
+            col.spacing = 12;
+            col.childControlWidth = true;
+            col.childControlHeight = true;
+            col.childForceExpandWidth = true;
+            col.childForceExpandHeight = false;
             gameBox.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            AddText(gameBox, "SOUND", 28, Theme.White, 34);
+            soundBox = Frame(gameBox, "Sound");
+            AddText(soundBox, "SOUND", 28, Theme.White, 34);
             soundSliders.Clear();
             AddSound("MASTER", () => SoundSettings.Instance.GetMasterVol(), v => SoundSettings.Instance.SetMasterVol(v));
             AddSound("FX", () => SoundSettings.Instance.GetFXVol(), v => SoundSettings.Instance.SetFXVol(v));
             AddSound("MUSIC", () => SoundSettings.Instance.GetMusicVol(), v => SoundSettings.Instance.SetMusicVol(v));
             AddSound("VOICE", () => SoundSettings.Instance.GetVoiceVol(), v => SoundSettings.Instance.SetVoiceVol(v));
 
-            var spacer = UIKit.Rect("Space", gameBox);
-            spacer.gameObject.AddComponent<LayoutElement>().preferredHeight = 10;
-
-            var resume = UIKit.GameButton(gameBox, "Resume", "RESUME", 24, Close);
+            var actions = Frame(gameBox, "Actions");
+            var resume = UIKit.GameButton(actions, "Resume", "RESUME", 24, Close);
             resume.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
-            var leave = UIKit.GameButton(gameBox, "Leave", "LEAVE GAME", 24, LeaveGame);
+            var leave = UIKit.GameButton(actions, "Leave", "LEAVE GAME", 24, LeaveGame);
             leave.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
             gameBox.gameObject.SetActive(false);
         }
 
+        private static RectTransform soundBox;
+
+        /// <summary>Cadre du jeu, qui prend la hauteur de son contenu.</summary>
+        private static RectTransform Frame(RectTransform parent, string name)
+        {
+            var img = UIKit.Image(parent, name, PixelArt.PanelFrame(), Color.white, true);
+            var vl = img.gameObject.AddComponent<VerticalLayoutGroup>();
+            vl.padding = new RectOffset(18, 18, 14, 18);
+            vl.spacing = 6;
+            vl.childControlWidth = true;
+            vl.childControlHeight = true;
+            vl.childForceExpandWidth = true;
+            vl.childForceExpandHeight = false;
+            return img.rectTransform;
+        }
+
         private static void AddSound(string label, Func<float> get, Action<float> set)
         {
-            var row = UIKit.Rect("Sound_" + label, gameBox);
+            var row = UIKit.Rect("Sound_" + label, soundBox);
             row.gameObject.AddComponent<LayoutElement>().preferredHeight = 30;
             var txt = UIKit.Text(row, "Label", label, 20, Theme.TextGray, TextAnchor.MiddleLeft);
             txt.rectTransform.Stretch(0, 0, 0, 0);

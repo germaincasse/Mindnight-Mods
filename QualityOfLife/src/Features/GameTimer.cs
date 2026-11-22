@@ -26,7 +26,7 @@ namespace QualityOfLife
             }
             var bg = UIKit.Image(dash.transform, "QolGameTimer", Theme.GameSprite("whitepixel"), Theme.Hex("#302E2C"), true);
             root = bg.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0f, 1f), new Vector2(x, 0f), new Vector2(150f, h));
-            UIKit.Tooltip(bg.gameObject, "Total game time (kept across reconnections).");
+            UIKit.Tooltip(bg.gameObject, "Total game time.");
 
             var head = UIKit.Rect("Head", root).Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(140f, 22f));
             var hl = head.gameObject.AddComponent<HorizontalLayoutGroup>();

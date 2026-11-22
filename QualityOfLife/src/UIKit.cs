@@ -171,6 +171,10 @@ namespace QualityOfLife
         public static Slider Slider(Transform parent, string name, float min, float max, float value, bool whole, Action<float> onChange)
         {
             var root = Rect(name, parent);
+            // zone invisible sur toute la largeur : un clic n'importe ou sur le slider place la valeur a cet endroit
+            var hit = root.gameObject.AddComponent<Image>();
+            hit.color = new Color(0f, 0f, 0f, 0f);
+            hit.raycastTarget = true;
             var rail = Theme.GameSprite("slider-bg");
             var bg = Image(root, "Background", rail, rail != null ? Color.white : Theme.Hex("#BDBDBD"));
             bg.rectTransform.anchorMin = new Vector2(0f, 0.25f);

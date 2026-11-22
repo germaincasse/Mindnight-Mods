@@ -54,29 +54,36 @@ namespace Payload
             int first = Get<int>("FirstSlot");
             int[] hackers = Get<int[]>("Hackers") ?? new int[0];
             int[] bots = Get<int[]>("Bots") ?? new int[0];
-            var agents = bots.Where(b => !hackers.Contains(b)).ToList();
-            int admin = agents.Count > 0 ? agents[rng.Next(agents.Count)] : -1;
-            // comme en vraie partie : pas de Scriptie en dessous de 7 joueurs
-            int scriptie = hackers.Length > 0 && bots.Length + 1 >= PayloadGame.MinPlayers ? hackers[rng.Next(hackers.Length)] : -1;
-            Plugin.Log.LogInfo($"Payload (test game): Admin = slot {admin}, Scriptie = slot {scriptie}, Payload = you (slot {local}).");
+            // roles MAINFRAME tires par la partie de test (Admin parmi les agents, Scriptie a partir de 7 joueurs)
+            int admin = Get<int>("AdminSlot");
+            int scriptie = Get<int>("ScriptieSlot");
+            // l'Admin choisit le Payload au hasard parmi les agents simples (toi compris)
+            var agents = bots.Where(b => !hackers.Contains(b) && b != admin).Concat(new[] { local }).ToList();
+            int payload = Get<bool>("TestPayloadIsLocal") ? local : agents[rng.Next(agents.Count)];
+            Plugin.Log.LogInfo($"Payload (test game): Admin = slot {admin}, Scriptie = slot {scriptie}, Payload = slot {payload} (you are slot {local}).");
 
             float t0 = Time.time;
             var order = bots.OrderBy(_ => rng.Next()).ToList();
-            foreach (int b in order)
+            // tour 1 : chaque bot parle a un instant au hasard dans la premiere demi-seconde
+            var times = order.Select(_ => 0.2f + (float)rng.NextDouble() * 0.3f).OrderBy(t => t).ToList();
+            for (int i = 0; i < order.Count; i++)
             {
-                yield return new WaitForSeconds(0.1f + (float)rng.NextDouble() * 0.25f);
-                if (!Running(pm)) yield break;
+                while (Time.time < t0 + times[i]) { if (!Running(pm)) yield break; yield return null; }
+                int b = order[i];
                 var kind = b == admin ? PayloadGame.Kind.Admin : b == scriptie ? PayloadGame.Kind.Scriptie : PayloadGame.Kind.Nothing;
-                BotChat(b, PayloadGame.Encode(kind, b == admin ? local : -1));
+                BotChat(b, PayloadGame.Encode(kind, b == admin ? payload : -1));
             }
-            while (Time.time < t0 + 3.7f) { if (!Running(pm)) yield break; yield return null; }
+            // tour 2 : un bot Payload confirme, les autres ne disent rien de particulier
+            while (Time.time < t0 + PayloadGame.Round2) { if (!Running(pm)) yield break; yield return null; }
             foreach (int b in order)
             {
-                yield return new WaitForSeconds(0.05f + (float)rng.NextDouble() * 0.15f);
+                yield return new WaitForSeconds((float)rng.NextDouble() * 0.04f);
                 if (!Running(pm)) yield break;
-                BotChat(b, PayloadGame.Encode(PayloadGame.Kind.Nothing, -1));
+                var kind = b == payload ? (admin >= 0 && scriptie >= 0 ? PayloadGame.Kind.PayloadReady : PayloadGame.Kind.PayloadMissing) : PayloadGame.Kind.Nothing;
+                BotChat(b, PayloadGame.Encode(kind, -1));
             }
-            while (Time.time < t0 + 6.7f) { if (!Running(pm)) yield break; yield return null; }
+            // tour 3 : si le joueur 1 est un bot, c'est lui qui annonce
+            while (Time.time < t0 + PayloadGame.Round3 + 0.1f) { if (!Running(pm)) yield break; yield return null; }
             if (first != local) BotChat(first, PayloadGame.ReadyText());
         }
 

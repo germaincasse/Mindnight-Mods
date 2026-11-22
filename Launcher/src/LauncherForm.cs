@@ -517,8 +517,6 @@ namespace MindnightModsLauncher
                         Pixel.Pattern(g, row.Enabled ? Pixel.CheckOn : Pixel.CheckOff, pal, wd.Rect.X + 4, wd.Rect.Y + 9, 2);
                         Color nameColor = wd.Hover ? Color.White : (row.Enabled ? Pixel.Text : Pixel.TextGray);
                         Pixel.DrawText(g, row.Entry.Name, 30, nameColor, wd.Rect.X + 34, wd.Rect.Y);
-                        var ns = Pixel.Measure(g, row.Entry.Name + " ", 30);
-                        Pixel.DrawText(g, "by " + row.Entry.Author, 20, Pixel.TextGray, wd.Rect.X + 34 + ns.Width, wd.Rect.Y + 8);
                     },
                 };
                 rowWidgets.Add(w);
@@ -580,7 +578,9 @@ namespace MindnightModsLauncher
             if (gameDir == null) return;
             if (Updater.IsGameRunning())
             {
-                SetStatus("MINDNIGHT is running: close it to update the mods.", Pixel.Warn);
+                // on ne previent que s'il y a vraiment quelque chose a installer
+                if (SomethingToInstall()) SetStatus("MINDNIGHT is running: close it to update the mods.", Pixel.Warn);
+                else ClearStatus();
                 return;
             }
             if (manifest == null)
@@ -643,6 +643,27 @@ namespace MindnightModsLauncher
                     BeginInvoke(new Action(Invalidate));
                 }
             });
+        }
+
+        /// <summary>BepInEx absent, ou un mod coche a installer / mettre a jour (release GitHub ou copie embarquee).</summary>
+        private bool SomethingToInstall()
+        {
+            if (gameDir == null) return false;
+            if (!Updater.BepInExInstalled(gameDir)) return true;
+            foreach (var m in AllMods())
+            {
+                if (!Updater.ModWanted(m)) continue;
+                if (manifest != null)
+                {
+                    if (!Updater.ModUpToDate(gameDir, m)) return true;
+                }
+                else
+                {
+                    string bundled = Updater.BundledModVersion(m);
+                    if (bundled != null && Updater.IsOlder(Updater.InstalledModVersion(gameDir, m), bundled)) return true;
+                }
+            }
+            return false;
         }
 
         private void UninstallAll()

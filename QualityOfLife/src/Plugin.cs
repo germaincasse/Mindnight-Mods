@@ -94,6 +94,7 @@ namespace QualityOfLife
             string m = parts.Length > 1 ? parts[1].ToLowerInvariant() : "default";
             string mode = m == "payload" ? Sandbox.ModePayload : m == "mainframe" ? Sandbox.ModeMainframe
                 : m == "blind" ? Sandbox.ModeBlind : Sandbox.ModeDefault;
+            SandboxBridge.TestPayloadIsLocal = parts.Length > 2 && parts[2].ToLowerInvariant() == "me";
             Sandbox.Start(int.Parse(parts[0]), mode);
             Sandbox.Quiet = quiet && Sandbox.Active;
         }
