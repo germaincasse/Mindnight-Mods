@@ -5,7 +5,10 @@ using UnityEngine.UI;
 
 namespace QualityOfLife
 {
-    /// <summary>Petite fenetre ouverte au clic droit sur un joueur : tags de suspicion + notes.</summary>
+    /// <summary>
+    /// Petite fenetre ouverte au clic droit sur un joueur : noeuds, tags de suspicion, notes. Se deplace a la souris
+    /// (position retenue pour chaque joueur) et se ferme en cliquant ailleurs.
+    /// </summary>
     internal static class NotesPopup
     {
         private const float Width = 330f;
@@ -21,13 +24,28 @@ namespace QualityOfLife
         private static Text chatButtonText;
         private static Guy current;
         private static bool loading;
+        private static float closedAt = -10f;
+        private static int closedSlot = -1;
 
         public static bool IsOpen => root != null && root.gameObject.activeSelf;
 
         public static void Toggle(Guy g)
         {
             if (IsOpen && current == g) Close();
+            // le clic droit qui vient de la fermer (appui = "clic ailleurs") ne doit pas la rouvrir au relachement
+            else if (!IsOpen && g != null && g.Slot == closedSlot && Time.unscaledTime - closedAt < 0.8f) return;
             else Open(g);
+        }
+
+        /// <summary>Clic (gauche ou droit) en dehors de la fiche : on la ferme.</summary>
+        public static void Tick()
+        {
+            if (!IsOpen || QolDragHandle.Dragging) return;
+            if (!Input.GetMouseButtonDown(0) && !Input.GetMouseButtonDown(1)) return;
+            if (RectTransformUtility.RectangleContainsScreenPoint(root, Input.mousePosition, null)) return;
+            closedSlot = current != null ? current.Slot : -1;
+            closedAt = Time.unscaledTime;
+            Close();
         }
 
         public static void Open(Guy g)
@@ -120,21 +138,43 @@ namespace QualityOfLife
             }
         }
 
+        /// <summary>Position retenue pour ce joueur, sinon a cote de lui (coin haut gauche, pour tout garder a l'ecran).</summary>
         private static void Position(Guy g)
         {
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(root);
-            Vector2 feet = Overlay.FromWorld(g.transform);
-            bool leftSide = feet.x < 0;
-            root.pivot = new Vector2(leftSide ? 0f : 1f, 0.5f);
-            var pos = new Vector2(feet.x + (leftSide ? 75f : -75f), feet.y + 90f);
-
-            var half = Overlay.Root.rect.size / 2f;
             float h = root.rect.height;
-            pos.y = Mathf.Clamp(pos.y, -half.y + h / 2f + 10f, half.y - h / 2f - 10f);
-            pos.x = leftSide ? Mathf.Clamp(pos.x, -half.x + 10f, half.x - Width - 10f)
-                             : Mathf.Clamp(pos.x, -half.x + Width + 10f, half.x - 10f);
-            root.anchoredPosition = pos;
+            root.pivot = new Vector2(0f, 1f);
+            var p = Game.Player(g.Slot);
+            Vector2 pos;
+            if (p.PopupPlaced) pos = new Vector2(p.PopupX, p.PopupY);
+            else
+            {
+                Vector2 feet = Overlay.FromWorld(g.transform);
+                bool leftSide = feet.x < 0;
+                pos = new Vector2(leftSide ? feet.x + 75f : feet.x - 75f - Width, feet.y + 90f + h / 2f);
+            }
+            root.anchoredPosition = Clamp(pos, h);
+        }
+
+        private static Vector2 Clamp(Vector2 pos, float h)
+        {
+            var half = Overlay.Root.rect.size / 2f;
+            pos.x = Mathf.Clamp(pos.x, -half.x + 10f, half.x - Width - 10f);
+            pos.y = Mathf.Clamp(pos.y, -half.y + h + 10f, half.y - 10f);
+            return pos;
+        }
+
+        /// <summary>Fin du glisser : on garde la fiche a l'ecran et on retient sa place pour ce joueur.</summary>
+        private static void OnDragEnd()
+        {
+            root.anchoredPosition = Clamp(root.anchoredPosition, root.rect.height);
+            if (current == null || !Game.Active) return;
+            var p = Game.Player(current.Slot);
+            p.PopupPlaced = true;
+            p.PopupX = Mathf.RoundToInt(root.anchoredPosition.x);
+            p.PopupY = Mathf.RoundToInt(root.anchoredPosition.y);
+            Store.MarkDirty();
         }
 
         private static void SetTag(int tag)
@@ -163,6 +203,10 @@ namespace QualityOfLife
             vl.childForceExpandHeight = false;
             var fit = root.gameObject.AddComponent<ContentSizeFitter>();
             fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            // glisser depuis le fond, le titre ou les tags (le champ de notes garde la selection de texte)
+            var drag = root.gameObject.AddComponent<QolDragHandle>();
+            drag.Target = root;
+            drag.OnEnd = OnDragEnd;
 
             // titre + fermer
             var header = UIKit.Rect("Header", root);

@@ -60,6 +60,7 @@ namespace QualityOfLife
             Safe("timer tick", GameTimer.Tick, once: true);
             Safe("esc", InputGuard.HandleEscape, once: true);
             Safe("pause menu", PauseMenu.Tick, once: true);
+            Safe("popup tick", NotesPopup.Tick, once: true);
             Safe("sandbox", Sandbox.Tick, once: true);
             Safe("sandbox buttons", SandboxButtons.Tick, once: true);
             Safe("badge", ModBadge.Tick, once: true);

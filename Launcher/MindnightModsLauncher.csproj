@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>MINDNIGHT Mods Launcher</Product>
     <Company>Plimpton</Company>
     <Description>Launches MINDNIGHT with community mods and keeps them up to date.</Description>
@@ -30,6 +30,13 @@
     <EmbeddedResource Include="Resources\MUNRO.ttf" LogicalName="MUNRO.ttf" />
     <EmbeddedResource Include="Resources\kofi.png" LogicalName="kofi.png" />
     <None Include="Resources\MUNRO-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Mod et BepInEx embarques : le launcher installe tout meme sans GitHub (partage direct de l'exe).
+       Construire le mod avant le launcher (tools/make-release.ps1 le fait). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\QualityOfLife\bin\Release\QualityOfLife.dll" LogicalName="bundle.QualityOfLife.dll" Condition="Exists('..\QualityOfLife\bin\Release\QualityOfLife.dll')" />
+    <EmbeddedResource Include="..\tools\cache\BepInEx_win_x64_5.4.23.6.zip" LogicalName="bundle.BepInEx.zip" Condition="Exists('..\tools\cache\BepInEx_win_x64_5.4.23.6.zip')" />
   </ItemGroup>
 
 </Project>

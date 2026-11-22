@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using Mindnight;
 using Mindnight.Packets.Serverbound;
 using NodeState = Mindnight.NodeState;
@@ -17,7 +18,9 @@ namespace QualityOfLife
     /// </summary>
     internal static class Hammer
     {
-        private const float Size = 34f;
+        private const float Size = 60f;
+        // Distance entre le centre du personnage et le centre du marteau, sur le cote exterieur de l'ecran
+        private const float SideOffset = 70f;
 
         private static readonly Dictionary<int, Image> icons = new Dictionary<int, Image>();
         private static int hammerSlot = -1;
@@ -27,11 +30,12 @@ namespace QualityOfLife
         {
             icons.Clear();
             ended = false;
+            loggedLayout = false;
             var sprite = Theme.GameSprite("emoji_hammer") ?? PixelArt.HammerIcon();
             foreach (var g in pm.GuysList)
             {
                 if (g.VoteImage == null) continue;
-                // Sous l'icone de vote (le carre "?" du jeu), dans le meme repere pour suivre les retournements.
+                // Dans le repere de l'icone de vote du jeu, pour suivre le personnage et ses retournements.
                 var vote = g.VoteImage.rectTransform;
                 var img = UIKit.Image(vote.parent, "QolHammer", sprite, Color.white);
                 var rt = img.rectTransform;
@@ -40,6 +44,7 @@ namespace QualityOfLife
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(Size, Size);
                 rt.anchoredPosition = vote.anchoredPosition + new Vector2(0f, -(vote.rect.height / 2f + 4f + Size / 2f));
+                PlaceBesideBody(g, vote, rt);
                 img.preserveAspect = true;
                 if (rt.lossyScale.x < 0f) rt.localScale = new Vector3(-1f, 1f, 1f);
                 UIKit.Tooltip(img.gameObject, "Hammer: last proposal of this node if nobody passes. Refusing it makes the hackers win.");
@@ -49,10 +54,97 @@ namespace QualityOfLife
             Set(pm.GameSession.FirstPlayer, 0);
         }
 
+        /// <summary>
+        /// A mi-hauteur du personnage, sur son cote exterieur (gauche pour les joueurs de gauche de l'ecran, droite
+        /// sinon). Le corps est l'image animee du personnage ; sans elle, on garde la place sous l'icone de vote.
+        /// </summary>
+        private static void PlaceBesideBody(Guy g, RectTransform vote, RectTransform rt)
+        {
+            var body = Body(g);
+            if (body == null) return;
+            var parent = (RectTransform)vote.parent;
+            Vector3 center = parent.InverseTransformPoint(body.TransformPoint(body.rect.center));
+            float side = Overlay.FromWorld(g.transform).x < 0f ? -1f : 1f;
+            float flip = parent.lossyScale.x < 0f ? -1f : 1f;
+            rt.localPosition = new Vector3(center.x + side * flip * SideOffset, center.y, 0f);
+            if (!loggedLayout)
+            {
+                loggedLayout = true;
+                Plugin.Log.LogInfo($"Hammer layout: body {body.name} {body.rect.width:0}x{body.rect.height:0}, center {center.x:0},{center.y:0} in {parent.name}, scale {parent.lossyScale.x:0.###}");
+            }
+        }
+
+        private static bool loggedLayout;
+
+        /// <summary>Plus grande image du personnage (son sprite anime), ombre exclue.</summary>
+        private static RectTransform Body(Guy g)
+        {
+            if (g.GuyAnim == null) return null;
+            Image best = null;
+            float bestArea = 0f;
+            foreach (var im in g.GuyAnim.GetComponentsInChildren<Image>(true))
+            {
+                if (im == g.GuyAnim.ShadowImage) continue;
+                float area = im.rectTransform.rect.width * im.rectTransform.rect.height;
+                if (area > bestArea) { bestArea = area; best = im; }
+            }
+            return best != null ? best.rectTransform : null;
+        }
+
         public static void Detach()
         {
             icons.Clear();
             hammerSlot = -1;
+            banner = null;
+            lastFails = 0;
+        }
+
+        // ------------------------------------------------------------------ "HAMMER" sous le compteur de propositions
+
+        private static RectTransform banner;
+        private static int lastFails;
+
+        /// <summary>Compteur de propositions mis a jour : a 4/5, c'est la proposition du hammer.</summary>
+        public static void OnProposalsChanged(pnlProposals panel, int voteFails)
+        {
+            lastFails = voteFails;
+            if (panel == null || panel.txtProposalFails == null) return;
+            if (banner == null) BuildBanner(panel.txtProposalFails);
+            RefreshBanner();
+        }
+
+        private static void BuildBanner(Text counter)
+        {
+            banner = UIKit.Rect("QolHammerBanner", counter.transform);
+            banner.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            banner.Place(new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f), new Vector2(200f, 30f));
+            var hl = banner.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hl.spacing = 6;
+            hl.childAlignment = TextAnchor.MiddleCenter;
+            hl.childControlWidth = true;
+            hl.childControlHeight = true;
+            hl.childForceExpandWidth = false;
+            hl.childForceExpandHeight = false;
+
+            var txt = UIKit.Text(banner, "Label", "HAMMER", 26, Theme.Hex("#FF1C1C"), TextAnchor.MiddleCenter);
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var sh = txt.gameObject.AddComponent<Shadow>();
+            sh.effectColor = new Color(0f, 0f, 0f, 0.8f);
+            sh.effectDistance = new Vector2(2f, -2f);
+
+            var icon = UIKit.Image(banner, "Icon", Theme.GameSprite("emoji_hammer") ?? PixelArt.HammerIcon(), Color.white);
+            icon.preserveAspect = true;
+            var le = icon.gameObject.AddComponent<LayoutElement>();
+            le.preferredWidth = 28;
+            le.preferredHeight = 28;
+        }
+
+        private static void RefreshBanner()
+        {
+            if (banner == null) return;
+            var options = Game.PM != null ? Game.PM.GameSession?.Options : null;
+            bool show = Settings.HammerIcon.Value && !ended && lastFails == 4 && (options == null || options.HammerEnabled);
+            if (banner.gameObject.activeSelf != show) banner.gameObject.SetActive(show);
         }
 
         /// <summary>Debut d'une selection : on connait le proposeur actuel et le compteur du noeud.</summary>
@@ -113,6 +205,7 @@ namespace QualityOfLife
 
         public static void Refresh()
         {
+            RefreshBanner();
             bool on = Settings.HammerIcon.Value && !ended;
             foreach (var kv in icons)
             {
@@ -121,5 +214,12 @@ namespace QualityOfLife
                 if (kv.Value.gameObject.activeSelf != show) kv.Value.gameObject.SetActive(show);
             }
         }
+    }
+
+    [HarmonyPatch(typeof(pnlProposals), nameof(pnlProposals.SetProposals))]
+    internal static class Patch_ProposalsCounter
+    {
+        private static void Postfix(pnlProposals __instance, int voteFails) =>
+            Features.Safe("hammer banner", () => Hammer.OnProposalsChanged(__instance, voteFails));
     }
 }

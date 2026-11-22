@@ -14,6 +14,10 @@ namespace QualityOfLife
         public int Number;
         public int Tag;
         public string Notes = "";
+        // Position de sa fiche (clic droit) une fois deplacee a la souris : coin haut gauche, unites de l'overlay
+        public bool PopupPlaced;
+        public int PopupX;
+        public int PopupY;
     }
 
     [Serializable]
@@ -111,6 +115,7 @@ namespace QualityOfLife
                 {
                     ["Slot"] = p.Slot, ["Name"] = p.Name, ["Color"] = p.Color,
                     ["Number"] = p.Number, ["Tag"] = p.Tag, ["Notes"] = p.Notes,
+                    ["PopupPlaced"] = p.PopupPlaced, ["PopupX"] = p.PopupX, ["PopupY"] = p.PopupY,
                 });
             var chat = new List<object>();
             foreach (var c in s.Chat)
@@ -153,6 +158,7 @@ namespace QualityOfLife
                 {
                     Slot = MiniJson.Int(p, "Slot"), Name = MiniJson.Str(p, "Name"), Color = MiniJson.Int(p, "Color"),
                     Number = MiniJson.Int(p, "Number"), Tag = MiniJson.Int(p, "Tag"), Notes = MiniJson.Str(p, "Notes"),
+                    PopupPlaced = MiniJson.Bool(p, "PopupPlaced"), PopupX = MiniJson.Int(p, "PopupX"), PopupY = MiniJson.Int(p, "PopupY"),
                 });
             }
             foreach (var item in MiniJson.List(o, "Chat"))

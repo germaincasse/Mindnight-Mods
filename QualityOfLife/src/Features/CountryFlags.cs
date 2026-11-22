@@ -16,9 +16,9 @@ namespace QualityOfLife
 {
     /// <summary>
     /// Drapeau du pays de chaque joueur, lu sur son profil Steam public (le petit drapeau a cote de sa localisation).
-    /// Lobby : a gauche de l'avatar et du pseudo. En partie : a droite du nom, seulement si les noms affiches sont
-    /// de vrais pseudos (partie custom). Pseudos anonymes (partie rapide, noms d'animaux...) : pas de drapeau, il
-    /// trahirait l'identite. "Shuffled nicknames" : le drapeau suit le pseudo affiche, pas la personne derriere.
+    /// Lobby : a gauche de l'avatar et du pseudo. En partie : a droite du nom, seulement pour un nom affiche qui est un
+    /// vrai pseudo connu (le sien, ou ceux du lobby). Pseudos anonymes (partie rapide, noms d'animaux...) et bots : pas
+    /// de drapeau. "Shuffled nicknames" : le drapeau suit le pseudo affiche, pas la personne derriere.
     /// </summary>
     internal static class CountryFlags
     {
@@ -39,23 +39,26 @@ namespace QualityOfLife
         private static readonly Dictionary<int, Image> gameFlags = new Dictionary<int, Image>();
         private static readonly Dictionary<int, string> fakeCountryBySlot = new Dictionary<int, string>();
 
-        private enum InGameMode { Hidden, BySlot, ByDisplayedName }
-        private static InGameMode mode = InGameMode.Hidden;
+        private static bool realNames; // vrais pseudos a leur vraie place : la fin de partie peut completer les SteamID
 
         /// <summary>Type de la derniere partie trouvee (le jeu ne le garde pas dans GameSession).</summary>
         public static MatchType LastMatchType = MatchType.Custom;
 
-        private static InGameMode ModeFor(PlayManager pm)
+        /// <summary>
+        /// Conventions ou un nom affiche peut etre un vrai pseudo : vrais pseudos, pseudos melanges, et "None"
+        /// (parties avec des bots "NTF Agent" ou les humains gardent leur pseudo). Animaux, nourriture... : jamais.
+        /// </summary>
+        private static bool NamesCanBeReal(NamingConvention n) =>
+            n == NamingConvention.RealUsernames || n == NamingConvention.NicknamesShuffled || n == NamingConvention.None;
+
+        private static string MyName()
         {
-            if (LastMatchType != MatchType.Custom) return InGameMode.Hidden; // partie rapide / classee : pseudos anonymes
-            var options = pm.GameSession != null ? pm.GameSession.Options : null;
-            if (options == null) return InGameMode.Hidden;
-            switch (options.NamingConvention)
-            {
-                case NamingConvention.RealUsernames: return InGameMode.BySlot;
-                case NamingConvention.NicknamesShuffled: return InGameMode.ByDisplayedName;
-                default: return InGameMode.Hidden;
-            }
+            try { return SteamFriends.GetPersonaName(); } catch { return null; }
+        }
+
+        private static string MyId()
+        {
+            try { return SteamUser.GetSteamID().m_SteamID.ToString(); } catch { return null; }
         }
 
         /// <summary>Codes pays disponibles (pour donner des drapeaux aleatoires aux bots du bac a sable).</summary>
@@ -220,20 +223,30 @@ namespace QualityOfLife
             gameFlags.Clear();
             steamIdBySlot.Clear();
             fakeCountryBySlot.Clear();
-            mode = ModeFor(pm);
-            if (mode == InGameMode.Hidden)
+            var options = pm.GameSession != null ? pm.GameSession.Options : null;
+            var naming = options != null ? options.NamingConvention : NamingConvention.Animals;
+            bool custom = LastMatchType == MatchType.Custom;
+            realNames = custom && naming == NamingConvention.RealUsernames;
+            if (!NamesCanBeReal(naming))
             {
-                Plugin.Log.LogInfo("Flags: anonymous names in this game, no flags in game.");
+                Plugin.Log.LogInfo($"Flags: anonymous names ({naming}), no flags in game.");
                 return;
             }
+            // Un drapeau seulement pour un nom affiche qui est un vrai pseudo connu : le notre, ou ceux du lobby
+            // (partie custom). Les bots et les noms anonymes n'en ont pas. En "shuffled", c'est le drapeau du
+            // pseudo affiche, pas de la personne derriere.
+            string myName = MyName(), myId = MyId();
+            int shown = 0;
             foreach (var g in pm.GuysList)
             {
-                // Shuffled : le pseudo affiche appartient a quelqu'un d'autre, on prend le drapeau de ce pseudo.
-                if (g.IsLocal && mode == InGameMode.BySlot)
+                string id = null;
+                if (!string.IsNullOrEmpty(myName) && string.Equals(g.Username, myName, StringComparison.OrdinalIgnoreCase)) id = myId;
+                else if (custom && !string.IsNullOrEmpty(g.Username)) steamIdByName.TryGetValue(g.Username, out id);
+                if (!string.IsNullOrEmpty(id))
                 {
-                    try { steamIdBySlot[g.Slot] = SteamUser.GetSteamID().m_SteamID.ToString(); } catch { }
+                    steamIdBySlot[g.Slot] = id;
+                    shown++;
                 }
-                else if (steamIdByName.TryGetValue(g.Username, out var id)) steamIdBySlot[g.Slot] = id;
 
                 if (g.txtUsername == null) continue;
                 var img = UIKit.Image(g.txtUsername.transform, "QolFlag", null, Color.white);
@@ -241,6 +254,7 @@ namespace QualityOfLife
                 img.gameObject.SetActive(false);
                 gameFlags[g.Slot] = img;
             }
+            Plugin.Log.LogInfo($"Flags: {shown}/{pm.GuysList.Count} players with a known Steam account ({naming}, {LastMatchType}).");
             Refresh();
         }
 
@@ -249,7 +263,7 @@ namespace QualityOfLife
         /// <summary>Fin de partie : le jeu donne enfin les SteamID de tout le monde (utile en partie rapide).</summary>
         public static void OnGameEnd(GameEndPacket packet)
         {
-            if (packet?.PlayerIdentities == null || mode != InGameMode.BySlot) return;
+            if (packet?.PlayerIdentities == null || !realNames) return;
             foreach (var id in packet.PlayerIdentities)
                 if (!string.IsNullOrEmpty(id.Steamid)) steamIdBySlot[id.Slot] = id.Steamid;
             Refresh();

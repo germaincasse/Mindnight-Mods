@@ -22,31 +22,43 @@ The launcher checks for updates every time you open it, for itself and for the m
 
 Windows may warn you the first time because the launcher is not signed: click "More info" then "Run anyway".
 
+### What the launcher does on your PC
+
+The launcher is built from the source code in this repository (`Launcher/`), nothing else. It:
+
+- looks for MINDNIGHT in your Steam libraries (or the folder you pick);
+- downloads the official [BepInEx 5.4.23.6](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6) archive from the BepInEx GitHub releases and unzips it into the MINDNIGHT folder (only there);
+- downloads the mod DLLs and its own updates from the releases of this repository, and checks every file against the SHA-256 listed in the release's `manifest.json` before using it;
+- starts the game through Steam.
+
+It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%LOCALAPPDATA%`. You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
+
 ## QualityOfLife
 
-Press **F8** in game (or click the heart icon in the main menu) to open the settings. Every feature can be switched on or off, sorted in PLAYERS, CHAT and GAME tabs.
+Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (numbers, hammer, flags, node pips, timestamps, text size, timer) can be changed there, all on one screen.
 
 **Players**
 - **Player numbers**: `1 - Name`, counted from the first proposer, counter-clockwise.
-- **Right-click a player** to open their card: notes, suspicion tags (trust, unsure, suspect, hacker) and the nodes they went on (green = secured, red = hacked).
-- **Hammer icon** on the player who makes the last proposal of the node if nobody passes.
-- **Country flags** read from each player's public Steam profile, in custom lobbies and in game (in quick play games the game only reveals Steam accounts at the end).
+- **Right-click a player** to open their card (drag it anywhere, it remembers its place for each player; click elsewhere to close): notes, suspicion tags (trust, unsure, suspect, hacker) and the nodes they went on (green = secured, red = hacked).
+- **Hammer icon** (under the vote square) on the player who makes the last proposal of the node if nobody passes.
+- **Country flags** read from each player's public Steam profile, in lobbies and in custom games. When the names are anonymous (quick play, animal names...) no flag is shown, so nobody is identified. With shuffled nicknames, the flag follows the nickname you see, not the person behind it.
 - **Node team pips**: next to each finished node, colored pips show who was on the team.
 
 **Chat**
 - **Notes tab** next to CHAT and VOTE HISTORY, for your own notes on the game.
 - **Timestamps** (optionally with seconds) and a **filter** to read a single player.
-- **Resizable chat**: drag the icon above its top right corner (double-click to reset), and a **bigger text** option.
+- **Resizable chat**: drag the icon above its top right corner (double-click to reset); the messages use the full width. A slider sets the **text size**.
 - **Export** at the end of the game: a text file with players, roles, nodes, votes, the timestamped chat and your notes (saved in `Documents/MINDNIGHT QualityOfLife`).
 
 **Game**
 - **Game timer**: total game time, kept if you disconnect and reconnect.
+- **Pause menu**: Escape opens the mod settings, with the game's sound sliders, RESUME and LEAVE GAME.
 - **Login fix**: waits for Steam to validate the login ticket before sending it, and retries more. It also tells you when Steam itself is offline (a common cause of being stuck on "Authorizing...").
-- **Offline test game**: from the PLAY menu, a fake local game with 5 to 10 players to try everything without the server.
+- **Offline test game**: from the PLAY menu, a fake local game with 5 to 10 bots that plays every phase (talk, proposals, votes, missions), to try everything without the server.
 
 ## Uninstall
 
-Untick **MODS ENABLED** in the launcher, or delete `winhttp.dll` from the MINDNIGHT folder. To remove everything, also delete the `BepInEx` folder and `doorstop_config.ini`.
+Untick a mod in the launcher to stop loading it, untick **MODS ENABLED** to play the vanilla game, or delete `winhttp.dll` from the MINDNIGHT folder. To remove everything, also delete the `BepInEx` folder and `doorstop_config.ini`.
 
 ## For developers
 

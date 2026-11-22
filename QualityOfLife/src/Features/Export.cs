@@ -45,7 +45,7 @@ namespace QualityOfLife
             try
             {
                 string path = ExportWriter.Write();
-                Toast.Show("Saved to Documents/MINDNIGHT QualityOfLife/" + Path.GetFileName(path), 7f);
+                Toast.Show("Game exported.", 5f);
                 Plugin.Log.LogInfo("Exported game log: " + path);
             }
             catch (Exception e)
@@ -55,11 +55,6 @@ namespace QualityOfLife
             }
         }
 
-        public static void OpenFolder()
-        {
-            Directory.CreateDirectory(Folder);
-            Application.OpenURL("file:///" + Folder.Replace('\\', '/'));
-        }
     }
 
     internal static class ExportWriter

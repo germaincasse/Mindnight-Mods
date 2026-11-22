@@ -24,7 +24,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Resources\kofi.png" LogicalName="kofi.png" />
     <EmbeddedResource Include="Resources\flags.png" LogicalName="flags.png" />
     <EmbeddedResource Include="Resources\flags.txt" LogicalName="flags.txt" />
   </ItemGroup>

@@ -378,8 +378,17 @@ namespace MindnightModsLauncher
             }
             modsEnabled = Updater.ModsEnabled(gameDir) || !Updater.BepInExInstalled(gameDir);
             if (!Updater.IsGameRunning())
-                foreach (var m in KnownMods.All)
-                    try { Updater.ApplyModChoice(gameDir, m, Updater.ModWanted(m)); } catch { }
+            {
+                // Case principale et cases des mods synchronisees : mods coupes = toutes les cases decochees,
+                // et plus aucun mod coche = mods coupes.
+                foreach (var m in AllMods())
+                    try { Updater.ApplyModChoice(gameDir, m, modsEnabled && Updater.ModWanted(m)); } catch { }
+                if (modsEnabled && !AnyModWanted() && Updater.BepInExInstalled(gameDir))
+                {
+                    Updater.SetModsEnabled(gameDir, false);
+                    modsEnabled = false;
+                }
+            }
             RefreshModRows();
 
             SetStatus("Checking for updates...", Pixel.TextGray);
@@ -390,8 +399,11 @@ namespace MindnightModsLauncher
             catch (Exception ex)
             {
                 manifest = null;
-                RefreshModRows();
-                SetStatus(ex.Message.Contains("404") ? "No release published on GitHub yet." : "Can't reach GitHub, using installed files.", Pixel.Warn);
+                Debug.WriteLine(ex.Message);
+                // GitHub injoignable : le launcher installe la copie du mod qu'il embarque.
+                if (modsEnabled) EnsureMods();
+                else RefreshModRows();
+                if (!modsEnabled) SetStatus("Mods disabled: the game will start vanilla.", Pixel.Warn);
                 return;
             }
 
@@ -424,11 +436,18 @@ namespace MindnightModsLauncher
             foreach (var m in list)
             {
                 string inst = gameDir != null ? Updater.InstalledModVersion(gameDir, m) : null;
-                var row = new ModRow { Entry = m, Installed = inst, Latest = manifest != null ? m.Version : null, Note = m.Description, NoteColor = Pixel.TextDim, Enabled = Updater.ModWanted(m) };
+                string bundled = manifest == null ? Updater.BundledModVersion(m) : null;
+                var row = new ModRow { Entry = m, Installed = inst, Latest = manifest != null ? m.Version : bundled, Note = m.Description, NoteColor = Pixel.TextDim, Enabled = Updater.ModWanted(m) };
                 if (!row.Enabled)
                 {
                     row.State = "Disabled: won't be loaded";
                     row.StateColor = Pixel.TextGray;
+                }
+                else if (manifest == null && bundled != null)
+                {
+                    bool older = Updater.IsOlder(inst, bundled);
+                    row.State = !older ? "Up to date" : inst == null ? "Will be installed" : "Update available";
+                    row.StateColor = !older ? Pixel.Agent : Pixel.Warn;
                 }
                 else if (manifest == null)
                 {
@@ -492,6 +511,14 @@ namespace MindnightModsLauncher
             }
         }
 
+        private IEnumerable<ModEntry> AllMods() => manifest != null && manifest.Mods.Count > 0 ? (IEnumerable<ModEntry>)manifest.Mods : KnownMods.All;
+
+        private bool AnyModWanted()
+        {
+            foreach (var m in AllMods()) if (Updater.ModWanted(m)) return true;
+            return false;
+        }
+
         private void ToggleMod(ModEntry mod)
         {
             if (Updater.IsGameRunning())
@@ -507,9 +534,18 @@ namespace MindnightModsLauncher
                 try
                 {
                     Updater.ApplyModChoice(gameDir, mod, target);
-                    if (target && modsEnabled && manifest != null) EnsureMods();
+                    bool any = AnyModWanted();
+                    if (any != modsEnabled)
+                    {
+                        if (any && !Updater.BepInExInstalled(gameDir)) EnsureMods();
+                        Updater.SetModsEnabled(gameDir, any);
+                        modsEnabled = any;
+                    }
+                    if (target) EnsureMods();
                     else RefreshModRows();
-                    SetStatus(target ? mod.Name + " enabled." : mod.Name + " disabled: it won't be loaded.", target ? Pixel.Agent : Pixel.Warn);
+                    SetStatus(!any ? "Mods disabled: the game will start vanilla."
+                        : target ? mod.Name + " enabled." : mod.Name + " disabled: it won't be loaded.",
+                        target ? Pixel.Agent : Pixel.Warn);
                 }
                 catch (Exception ex)
                 {
@@ -526,10 +562,17 @@ namespace MindnightModsLauncher
         /// <summary>Installe BepInEx si besoin puis met chaque mod a jour (empreinte differente du manifeste).</summary>
         private void EnsureMods()
         {
-            if (manifest == null || gameDir == null) return;
+            if (gameDir == null) return;
             if (Updater.IsGameRunning())
             {
                 SetStatus("MINDNIGHT is running: close it to update the mods.", Pixel.Warn);
+                return;
+            }
+            if (manifest == null)
+            {
+                int installed = Updater.InstallBundled(gameDir, OnProgress);
+                RefreshModRows();
+                SetStatus(installed > 0 ? "Mods installed. Ready to play!" : "Ready to play!", Pixel.Agent);
                 return;
             }
             if (!Updater.BepInExInstalled(gameDir))
@@ -558,9 +601,10 @@ namespace MindnightModsLauncher
             {
                 try
                 {
+                    foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, target);
                     if (target)
                     {
-                        if (!Updater.BepInExInstalled(gameDir) || manifest != null) EnsureMods();
+                        EnsureMods();
                         Updater.SetModsEnabled(gameDir, true);
                         SetStatus("Mods enabled.", Pixel.Agent);
                     }
@@ -570,6 +614,7 @@ namespace MindnightModsLauncher
                         SetStatus("Mods disabled: the game will start vanilla.", Pixel.Warn);
                     }
                     modsEnabled = target;
+                    RefreshModRows();
                 }
                 catch (Exception ex)
                 {
@@ -597,9 +642,9 @@ namespace MindnightModsLauncher
                 try
                 {
                     // Derniere verification juste avant de lancer : un mod a pu etre publie entre-temps.
-                    if (modsEnabled && manifest != null)
+                    if (modsEnabled)
                     {
-                        try { manifest = Updater.FetchManifest(); } catch { }
+                        if (manifest != null) try { manifest = Updater.FetchManifest(); } catch { }
                         EnsureMods();
                     }
                     SetStatus("Launching MINDNIGHT...", Pixel.Agent);

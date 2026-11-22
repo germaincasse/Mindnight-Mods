@@ -31,7 +31,7 @@ namespace MindnightModsLauncher
             {
                 Id = "QualityOfLife", Name = "QualityOfLife", Author = "Plimpton",
                 File = "QualityOfLife.dll", Folder = "QualityOfLife",
-                Description = "Notes, tags, hammer, chat tools, node pips, game timer",
+                Description = "Notes, tags, hammer, flags, chat tools",
             },
         };
     }
@@ -195,6 +195,12 @@ namespace MindnightModsLauncher
         {
             string zip = Path.Combine(Path.GetTempPath(), "MindnightModsLauncher_BepInEx.zip");
             Download(m.BepInExUrl, zip, m.BepInExSha256, "Installing BepInEx " + m.BepInExVersion, progress);
+            ExtractIntoGame(gameDir, zip);
+            File.Delete(zip);
+        }
+
+        private static void ExtractIntoGame(string gameDir, string zip)
+        {
             using (var archive = ZipFile.OpenRead(zip))
             {
                 string root = Path.GetFullPath(gameDir);
@@ -211,7 +217,77 @@ namespace MindnightModsLauncher
                     entry.ExtractToFile(target, true);
                 }
             }
-            File.Delete(zip);
+        }
+
+        // ------------------------------------------------------------------ copie embarquee (sans GitHub)
+
+        private static byte[] Resource(string name)
+        {
+            using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+            {
+                if (s == null) return null;
+                var ms = new MemoryStream();
+                s.CopyTo(ms);
+                return ms.ToArray();
+            }
+        }
+
+        private static string bundledVersion;
+
+        /// <summary>Version du mod embarque dans le launcher, ou null s'il n'y en a pas.</summary>
+        public static string BundledModVersion(ModEntry mod)
+        {
+            if (bundledVersion != null) return bundledVersion.Length == 0 ? null : bundledVersion;
+            bundledVersion = "";
+            var dll = Resource("bundle." + mod.File);
+            if (dll == null) return null;
+            string tmp = Path.Combine(Path.GetTempPath(), "MindnightModsLauncher_" + mod.File);
+            try
+            {
+                File.WriteAllBytes(tmp, dll);
+                bundledVersion = FileVersionInfo.GetVersionInfo(tmp).FileVersion ?? "";
+            }
+            catch { }
+            finally { try { File.Delete(tmp); } catch { } }
+            return bundledVersion.Length == 0 ? null : bundledVersion;
+        }
+
+        public static bool IsOlder(string installed, string other) =>
+            installed == null || (Version.TryParse(installed, out var a) && Version.TryParse(other, out var b) && a < b);
+
+        /// <summary>
+        /// Sans GitHub : installe BepInEx et les mods coches depuis la copie embarquee dans le launcher
+        /// (jamais de retour en arriere si une version plus recente est deja installee).
+        /// </summary>
+        public static int InstallBundled(string gameDir, Progress progress)
+        {
+            int n = 0;
+            if (!BepInExInstalled(gameDir))
+            {
+                var zip = Resource("bundle.BepInEx.zip");
+                if (zip == null) return 0;
+                progress?.Invoke("Installing BepInEx", -1f);
+                string tmp = Path.Combine(Path.GetTempPath(), "MindnightModsLauncher_BepInEx.zip");
+                File.WriteAllBytes(tmp, zip);
+                ExtractIntoGame(gameDir, tmp);
+                File.Delete(tmp);
+                SetModsEnabled(gameDir, true);
+                n++;
+            }
+            foreach (var mod in KnownMods.All)
+            {
+                if (!ModWanted(mod)) continue;
+                var dll = Resource("bundle." + mod.File);
+                string version = BundledModVersion(mod);
+                if (dll == null || version == null) continue;
+                string dest = ModPath(gameDir, mod);
+                if (File.Exists(dest) && !IsOlder(InstalledModVersion(gameDir, mod), version)) continue;
+                progress?.Invoke($"Installing {mod.Name} v{version}", -1f);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                File.WriteAllBytes(dest, dll);
+                n++;
+            }
+            return n;
         }
 
         public static string ModPath(string gameDir, ModEntry mod) =>

@@ -21,6 +21,12 @@ namespace QualityOfLife
         public string Key => Entry != null ? Entry.Definition.Key : Choice.Definition.Key;
     }
 
+    /// <summary>Fonction toujours active : plus d'option dans le panneau, aucune raison de vouloir la couper.</summary>
+    internal sealed class AlwaysOn
+    {
+        public bool Value => true;
+    }
+
     internal static class Settings
     {
         public const string CatPlayers = "PLAYERS";
@@ -29,15 +35,18 @@ namespace QualityOfLife
         public static readonly string[] Categories = { CatPlayers, CatChat, CatGame };
 
         public static ConfigEntry<bool> PlayerNumbers;
-        public static ConfigEntry<bool> PlayerNotes;
-        public static ConfigEntry<bool> PlayerTags;
-        public static ConfigEntry<bool> GlobalNotes;
+        // Toujours actives : la fiche du clic droit (notes, tags), l'onglet NOTES, le filtre du chat,
+        // le redimensionnement du chat et le bouton d'export de fin de partie.
+        public static readonly AlwaysOn PlayerNotes = new AlwaysOn();
+        public static readonly AlwaysOn PlayerTags = new AlwaysOn();
+        public static readonly AlwaysOn GlobalNotes = new AlwaysOn();
+        public static readonly AlwaysOn ChatFilter = new AlwaysOn();
+        public static readonly AlwaysOn ChatResize = new AlwaysOn();
+        public static readonly AlwaysOn ChatExport = new AlwaysOn();
+
         public static ConfigEntry<bool> NodePips;
         public static ConfigEntry<bool> ChatTimestamps;
         public static ConfigEntry<bool> TimestampSeconds;
-        public static ConfigEntry<bool> ChatFilter;
-        public static ConfigEntry<bool> ChatExport;
-        public static ConfigEntry<bool> ChatResize;
         public static ConfigEntry<int> ChatTextSize;
         public static ConfigEntry<float> ChatWidth;
         public static ConfigEntry<float> ChatHeight;
@@ -55,23 +64,19 @@ namespace QualityOfLife
         public static void Bind(ConfigFile cfg)
         {
             PlayerNumbers = Add(cfg, CatPlayers, "Players", "Numbers", true, "PLAYER NUMBERS", "\"1 - Name\", counted from the first proposer, counter-clockwise");
-            PlayerNotes = Add(cfg, CatPlayers, "Players", "Notes", true, "PLAYER NOTES", "Right-click a player to write notes about them");
-            PlayerTags = Add(cfg, CatPlayers, "Players", "Tags", true, "SUSPICION TAGS", "Right-click a player to tag them (trust, unsure, suspect, hacker)");
             HammerIcon = Add(cfg, CatPlayers, "Players", "Hammer", true, "HAMMER ICON", "Hammer on the player who makes the last proposal of the node if nobody passes");
             CountryFlags = Add(cfg, CatPlayers, "Players", "CountryFlags", true, "COUNTRY FLAGS", "Flag from each player's public Steam profile, in lobbies and in custom games (hidden when names are anonymous)");
             NodePips = Add(cfg, CatPlayers, "Nodes", "TeamPips", true, "NODE TEAM PIPS", "Colored pips next to each finished node showing who was on it");
 
-            GlobalNotes = Add(cfg, CatChat, "Chat", "NotesTab", true, "NOTES TAB", "A NOTES tab next to CHAT for your global notes");
             ChatTimestamps = Add(cfg, CatChat, "Chat", "Timestamps", true, "CHAT TIMESTAMPS", "Shows the time of each chat message");
             TimestampSeconds = Add(cfg, CatChat, "Chat", "TimestampSeconds", false, "  WITH SECONDS", "Timestamps as HH:MM:SS instead of HH:MM");
-            ChatFilter = Add(cfg, CatChat, "Chat", "Filter", true, "CHAT FILTER", "Isolate the messages of a single player");
-            ChatResize = Add(cfg, CatChat, "Chat", "Resize", true, "CHAT RESIZE", "Drag the icon above the chat to make it bigger (the original size is the minimum)");
             ChatTextSize = AddSlider(cfg, CatChat, "Chat", "TextSize", 100, 80, 200, 5, "%", "CHAT TEXT SIZE", "Size of the chat messages");
-            ChatExport = Add(cfg, CatChat, "Chat", "ExportButton", true, "CHAT EXPORT", "Export button at the end of the game (chat, nodes, notes)");
 
             GameTimer = Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration, kept across reconnections");
-            ModPauseMenu = Add(cfg, CatGame, "Game", "PauseMenu", true, "MOD PAUSE MENU", "Escape in game opens this panel, with the sound sliders, instead of the game's menu");
-            AuthFix = Add(cfg, CatGame, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
+
+            // Pas dans le panneau (rien a voir pour le joueur), seulement dans le fichier de config.
+            ModPauseMenu = Hidden(cfg, "Game", "PauseMenu", true, "Escape in game opens the mod panel, with the sound sliders, instead of the game's menu.");
+            AuthFix = Hidden(cfg, "Network", "LoginFix", true, "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
 
             ChatWidth = cfg.Bind("Chat", "Width", 0f, "Chat width chosen by dragging (0 = original size).");
             ChatHeight = cfg.Bind("Chat", "Height", 0f, "Chat height chosen by dragging (0 = original size).");
@@ -83,6 +88,13 @@ namespace QualityOfLife
             var e = cfg.Bind(section, key, def, hint);
             e.SettingChanged += (s, a) => Changed?.Invoke();
             Toggles.Add(new FeatureToggle { Label = label, Hint = hint, Category = category, Entry = e });
+            return e;
+        }
+
+        private static ConfigEntry<bool> Hidden(ConfigFile cfg, string section, string key, bool def, string description)
+        {
+            var e = cfg.Bind(section, key, def, description);
+            e.SettingChanged += (s, a) => Changed?.Invoke();
             return e;
         }
 

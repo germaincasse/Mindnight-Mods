@@ -26,7 +26,9 @@ namespace QualityOfLife
 
         public static bool Active;
 
-        private const int LocalSlot = 0;
+        // Comme en vraie partie : le premier proposeur est le siege 0 (en haut a gauche), notre place est tiree au hasard.
+        private const int FirstSlot = 0;
+        private static int LocalSlot;
         private static readonly string[] BotNames = { "Hannes", "Kogsworth", "NightOwl", "Vex", "Moira", "Basil", "Juniper", "Ozzie", "Tamsin" };
         private static readonly Queue<IPacket> pending = new Queue<IPacket>();
         private static bool ended;
@@ -111,7 +113,7 @@ namespace QualityOfLife
 
         private static void Chat(int slot, string text)
         {
-            if (slot > 0 && slot < players) Inject(new ReceiveChatPacket { Slot = slot, Message = text });
+            if (slot >= 0 && slot < players && slot != LocalSlot) Inject(new ReceiveChatPacket { Slot = slot, Message = text });
         }
 
         private static string LocalName()
@@ -154,12 +156,14 @@ namespace QualityOfLife
             return new WaitUntil(() => !Alive || Time.time >= end || (done != null && done()));
         }
 
+        private static IEnumerable<int> BotSlots() => Enumerable.Range(0, players).Where(s => s != LocalSlot);
+
         private static float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
         private static bool Chance(double p) => rng.NextDouble() < p;
         private static int Bot(params int[] exclude)
         {
-            var pool = Enumerable.Range(1, players - 1).Where(s => !exclude.Contains(s)).ToList();
-            return pool.Count == 0 ? 1 : pool[rng.Next(pool.Count)];
+            var pool = BotSlots().Where(s => !exclude.Contains(s)).ToList();
+            return pool.Count == 0 ? BotSlots().First() : pool[rng.Next(pool.Count)];
         }
 
         private static readonly string[] TalkLines =
@@ -208,14 +212,15 @@ namespace QualityOfLife
         {
             int n = players;
             names = new string[n];
-            names[0] = LocalName();
+            LocalSlot = rng.Next(n);
             var botNames = BotNames.OrderBy(_ => rng.Next()).ToArray();
-            for (int i = 1; i < n; i++) names[i] = botNames[(i - 1) % botNames.Length];
+            int b = 0;
+            for (int i = 0; i < n; i++) names[i] = i == LocalSlot ? LocalName() : botNames[b++ % botNames.Length];
             int hc = HackerCount(n);
-            hackers = Enumerable.Range(1, n - 1).OrderBy(_ => rng.Next()).Take(hc).OrderBy(s => s).ToArray();
+            hackers = BotSlots().OrderBy(_ => rng.Next()).Take(hc).OrderBy(s => s).ToArray();
             var sizes = MissionSizes(n);
             var minHacks = new[] { 1, 1, 1, n >= 7 ? 2 : 1, 1 };
-            int first = rng.Next(n);
+            int first = FirstSlot;
 
             Inject(new GameFoundPacket
             {
@@ -267,7 +272,8 @@ namespace QualityOfLife
             // Drapeaux au hasard pour les bots (ils n'ont pas de compte Steam)
             var available = new HashSet<string>(CountryFlags.Codes());
             var countries = BotCountries.Where(available.Contains).OrderBy(_ => rng.Next()).ToList();
-            for (int i = 1; i < n && countries.Count > 0; i++) CountryFlags.SetFakeCountry(i, countries[(i - 1) % countries.Count]);
+            int c = 0;
+            foreach (int i in BotSlots()) if (countries.Count > 0) CountryFlags.SetFakeCountry(i, countries[c++ % countries.Count]);
 
             var pm = Game.PM;
             yield return Wait(2.5f);
@@ -346,7 +352,7 @@ namespace QualityOfLife
                     Inject(new VotePhaseStartPacket { Players = team, Duration = 30000, Proposer = proposer });
 
                     var votes = new Dictionary<int, bool>();
-                    var order = Enumerable.Range(1, n - 1).OrderBy(_ => rng.Next()).ToList();
+                    var order = BotSlots().OrderBy(_ => rng.Next()).ToList();
                     float voteEnd = Time.time + 30f;
                     foreach (int bot in order)
                     {

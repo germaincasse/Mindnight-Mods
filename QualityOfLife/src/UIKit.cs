@@ -223,6 +223,39 @@ namespace QualityOfLife
         }
     }
 
+    /// <summary>Deplace une fenetre en la glissant a la souris (clic gauche).</summary>
+    public class QolDragHandle : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        public RectTransform Target;
+        public Action OnBegin;
+        public Action OnEnd;
+        public static bool Dragging;
+
+        public void OnBeginDrag(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Left || Target == null) return;
+            Dragging = true;
+            OnBegin?.Invoke();
+        }
+
+        public void OnDrag(PointerEventData e)
+        {
+            if (!Dragging || e.button != PointerEventData.InputButton.Left || Target == null) return;
+            var canvas = Target.GetComponentInParent<Canvas>();
+            float scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
+            Target.anchoredPosition += e.delta / scale;
+        }
+
+        public void OnEndDrag(PointerEventData e)
+        {
+            if (!Dragging || e.button != PointerEventData.InputButton.Left) return;
+            Dragging = false;
+            OnEnd?.Invoke();
+        }
+
+        private void OnDisable() => Dragging = false;
+    }
+
     /// <summary>
     /// InputField du mod. Echap valide la saisie au lieu de l'annuler (l'InputField de base
     /// restaurerait le texte d'avant), et sert de marqueur pour bloquer les raccourcis du jeu.

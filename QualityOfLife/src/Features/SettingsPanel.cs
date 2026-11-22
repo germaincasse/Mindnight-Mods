@@ -19,20 +19,28 @@ namespace QualityOfLife
     }
 
     /// <summary>
-    /// Panneau de parametres du mod, par categories. Menu principal (icone) et, en jeu, menu Echap : il remplace
-    /// alors le menu du jeu et affiche ses reglages de son en plus petit, avec REPRENDRE / QUITTER LA PARTIE.
+    /// Panneau de parametres du mod : toutes les options visibles d'un coup, en deux colonnes. Menu principal (icone)
+    /// et, en jeu, menu Echap : il remplace alors le menu du jeu et affiche ses reglages de son en plus petit,
+    /// avec REPRENDRE / QUITTER LA PARTIE.
     /// </summary>
     internal static class SettingsPanel
     {
-        private const float Width = 600f;
+        private const float ColumnWidth = 420f;
+        private const float ColumnGap = 28f;
         private const float RowHeight = 36f;
         private const float SubRowHeight = 30f;
         private const string DefaultHint = "Hover an option to see what it does.";
 
+        // Joueurs a gauche, chat et partie a droite
+        private static readonly string[][] Columns =
+        {
+            new[] { Settings.CatPlayers },
+            new[] { Settings.CatChat, Settings.CatGame },
+        };
+
         private static RectTransform blocker;
         private static Text hint;
-        private static Button exportButton;
-        private static Button sandboxButton;
+        private static Button closeButton;
         private static readonly List<FeatureToggle> rowToggles = new List<FeatureToggle>();
         private static readonly List<Image> rowChecks = new List<Image>();
         private static readonly List<Text> rowValues = new List<Text>();
@@ -40,10 +48,6 @@ namespace QualityOfLife
         private static RectTransform gameBox;
         private static readonly List<KeyValuePair<Slider, Func<float>>> soundSliders = new List<KeyValuePair<Slider, Func<float>>>();
         private static bool soundChanged;
-        private static readonly Dictionary<string, RectTransform> pages = new Dictionary<string, RectTransform>();
-        private static readonly Dictionary<string, Image> tabBgs = new Dictionary<string, Image>();
-        private static readonly Dictionary<string, Text> tabLabels = new Dictionary<string, Text>();
-        private static string currentTab = Settings.CatPlayers;
 
         public static bool IsOpen => blocker != null && blocker.gameObject.activeSelf;
 
@@ -57,11 +61,9 @@ namespace QualityOfLife
         {
             Build();
             RefreshChecks();
-            ShowTab(currentTab);
-            exportButton.gameObject.SetActive(Store.Current != null);
-            sandboxButton.gameObject.SetActive(Sandbox.CanStart);
             bool inGame = PlayManager.Instance != null;
             gameBox.gameObject.SetActive(inGame);
+            closeButton.gameObject.SetActive(!inGame); // en jeu, RESUME fait la meme chose
             if (inGame && SoundSettings.Instance != null)
                 foreach (var kv in soundSliders) kv.Key.SetValueWithoutNotify(kv.Value());
             soundChanged = false;
@@ -89,28 +91,19 @@ namespace QualityOfLife
             }
         }
 
-        private static void ShowTab(string cat)
-        {
-            currentTab = cat;
-            foreach (var kv in pages) kv.Value.gameObject.SetActive(kv.Key == cat);
-            foreach (var kv in tabBgs) kv.Value.color = kv.Key == cat ? Theme.TabActive : Theme.TabIdle;
-            foreach (var kv in tabLabels) kv.Value.color = kv.Key == cat ? Theme.White : Theme.Hex("#6E6E6E");
-        }
-
         private static void Build()
         {
             if (blocker != null) return;
 
+            // Fond assombri : bloque les clics vers le jeu, mais cliquer a cote ne ferme pas le panneau.
             var dim = UIKit.Image(Overlay.Root, "QolSettings", null, Theme.Blocker, true);
             blocker = dim.rectTransform.Stretch();
-            var dimBtn = dim.gameObject.AddComponent<Button>();
-            dimBtn.transition = Selectable.Transition.None;
-            dimBtn.onClick.AddListener(Close);
 
+            float width = ColumnWidth * 2f + ColumnGap + 60f;
             var panelImg = UIKit.Image(blocker, "Panel", PixelArt.PanelFrame(), Color.white, true);
-            var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(Width, 600));
+            var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(width, 600));
             var vl = panel.gameObject.AddComponent<VerticalLayoutGroup>();
-            vl.padding = new RectOffset(30, 30, 22, 22);
+            vl.padding = new RectOffset(30, 30, 18, 22);
             vl.spacing = 4;
             vl.childControlWidth = true;
             vl.childControlHeight = true;
@@ -118,84 +111,68 @@ namespace QualityOfLife
             vl.childForceExpandHeight = false;
             panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            AddText(panel, ModInfo.Name, 56, Theme.White, 56);
-            AddText(panel, "by " + ModInfo.Author, 28, Theme.TextGray, 28);
-            AddText(panel, "v" + ModInfo.Version + "  -  quality of life for MINDNIGHT", 18, Theme.TextDim, 30);
+            AddText(panel, ModInfo.Name, 52, Theme.White, 52);
+            AddText(panel, "by " + ModInfo.Author + "   v" + ModInfo.Version, 22, Theme.TextGray, 28);
 
-            // Onglets, facon onglets du chat du jeu (CHAT / VOTE HISTORY)
-            var tabs = UIKit.Rect("Tabs", panel);
-            tabs.gameObject.AddComponent<LayoutElement>().preferredHeight = 34;
-            var th = tabs.gameObject.AddComponent<HorizontalLayoutGroup>();
-            th.spacing = 0;
-            th.childControlWidth = true;
-            th.childControlHeight = true;
-            th.childForceExpandWidth = true;
-            th.childForceExpandHeight = true;
-            tabBgs.Clear();
-            tabLabels.Clear();
-            foreach (var cat in Settings.Categories)
-            {
-                string c = cat;
-                var b = UIKit.FlatButton(tabs, "Tab_" + c, c, 24, Theme.TabIdle, Theme.White, () => ShowTab(c));
-                tabBgs[c] = (Image)b.targetGraphic;
-                tabLabels[c] = b.GetComponentInChildren<Text>();
-            }
-
-            // Pages : meme hauteur pour toutes, pour que le panneau ne saute pas en changeant d'onglet
-            float pageHeight = 0f;
-            foreach (var cat in Settings.Categories)
-            {
-                float h = 12f;
-                foreach (var t in Settings.Toggles)
-                    if (t.Category == cat) h += (t.Label.StartsWith(" ") ? SubRowHeight : RowHeight) + 2f;
-                pageHeight = Mathf.Max(pageHeight, h);
-            }
-            var pageArea = UIKit.Image(panel, "Pages", Theme.GameSprite("whitepixel"), Theme.Hex("#1E1E1EF0"), false);
-            pageArea.gameObject.AddComponent<LayoutElement>().preferredHeight = pageHeight;
+            var columns = UIKit.Rect("Columns", panel);
+            var hl = columns.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hl.spacing = ColumnGap;
+            hl.padding = new RectOffset(0, 0, 6, 0);
+            hl.childAlignment = TextAnchor.UpperLeft;
+            hl.childControlWidth = true;
+            hl.childControlHeight = true;
+            hl.childForceExpandWidth = false;
+            hl.childForceExpandHeight = false;
             rowToggles.Clear();
             rowChecks.Clear();
             rowValues.Clear();
             rowSliders.Clear();
-            pages.Clear();
-            foreach (var cat in Settings.Categories)
+            foreach (var cats in Columns)
             {
-                var page = UIKit.Rect("Page_" + cat, pageArea.transform).Stretch(10, 6, 10, 6);
-                var pl = page.gameObject.AddComponent<VerticalLayoutGroup>();
-                pl.spacing = 2;
-                pl.childControlWidth = true;
-                pl.childControlHeight = true;
-                pl.childForceExpandWidth = true;
-                pl.childForceExpandHeight = false;
-                foreach (var t in Settings.Toggles)
-                    if (t.Category == cat) AddRow(page, t);
-                pages[cat] = page;
+                var col = UIKit.Rect("Column", columns);
+                var cle = col.gameObject.AddComponent<LayoutElement>();
+                cle.preferredWidth = ColumnWidth;
+                cle.minWidth = ColumnWidth;
+                var cl = col.gameObject.AddComponent<VerticalLayoutGroup>();
+                cl.spacing = 2;
+                cl.childControlWidth = true;
+                cl.childControlHeight = true;
+                cl.childForceExpandWidth = true;
+                cl.childForceExpandHeight = false;
+                bool firstSection = true;
+                foreach (var cat in cats)
+                {
+                    AddSection(col, cat, firstSection);
+                    firstSection = false;
+                    foreach (var t in Settings.Toggles)
+                        if (t.Category == cat) AddRow(col, t);
+                }
             }
 
-            hint = AddText(panel, DefaultHint, 20, Theme.TextGray, 50);
+            hint = AddText(panel, DefaultHint, 20, Theme.TextGray, 48);
             hint.alignment = TextAnchor.MiddleCenter;
 
-            var buttons = UIKit.Rect("Buttons", panel);
-            buttons.gameObject.AddComponent<LayoutElement>().preferredHeight = 46;
-            var hl = buttons.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hl.spacing = 10;
-            hl.childControlWidth = true;
-            hl.childControlHeight = true;
-            hl.childForceExpandWidth = true;
-            hl.childForceExpandHeight = true;
-            exportButton = UIKit.GameButton(buttons, "Export", "EXPORT GAME", 24, ExportFeature.Export);
-            UIKit.GameButton(buttons, "Folder", "EXPORTS FOLDER", 24, ExportFeature.OpenFolder);
-            UIKit.GameButton(buttons, "Close", "CLOSE", 24, Close);
+            closeButton = UIKit.GameButton(panel, "Close", "CLOSE", 24, Close);
+            closeButton.gameObject.AddComponent<LayoutElement>().preferredHeight = 44;
 
-            sandboxButton = UIKit.GameButton(panel, "Sandbox", "OFFLINE TEST GAME", 24, () => { Close(); SandboxDialog.Open(); });
-            sandboxButton.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
-            var sbHover = sandboxButton.gameObject.AddComponent<QolHover>();
-            sbHover.OnEnter = () => { if (hint != null) hint.text = "Fake local game (5 to 10 players) to try the mod. Nothing is sent to the server."; };
-            sbHover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
-
-            AddKofi(panel);
             BuildGameBox(panel);
 
             blocker.gameObject.SetActive(false);
+        }
+
+        /// <summary>Titre de section (PLAYERS, CHAT, GAME) avec un filet en dessous.</summary>
+        private static void AddSection(RectTransform parent, string title, bool first)
+        {
+            var sec = UIKit.Rect("Section_" + title, parent);
+            sec.gameObject.AddComponent<LayoutElement>().preferredHeight = first ? 30 : 42;
+            var txt = UIKit.Text(sec, "Title", title, 24, Theme.Hex("#8C8C8C"), TextAnchor.LowerLeft);
+            txt.rectTransform.Stretch(4, 4, 0, 0);
+            var line = UIKit.Image(sec, "Line", Theme.GameSprite("whitepixel"), Theme.Hex("#3C3C3C"));
+            line.rectTransform.anchorMin = new Vector2(0f, 0f);
+            line.rectTransform.anchorMax = new Vector2(1f, 0f);
+            line.rectTransform.pivot = new Vector2(0.5f, 0f);
+            line.rectTransform.sizeDelta = new Vector2(0f, 2f);
+            line.rectTransform.anchoredPosition = Vector2.zero;
         }
 
         /// <summary>
@@ -265,29 +242,6 @@ namespace QualityOfLife
             else pm.BackToMainMenu();
         }
 
-        /// <summary>Petite tasse Ko-fi avec "buy me a coffee!" en dessous.</summary>
-        private static void AddKofi(RectTransform parent)
-        {
-            var wrap = UIKit.Rect("Kofi", parent);
-            wrap.gameObject.AddComponent<LayoutElement>().preferredHeight = 74;
-            var logo = UIKit.Image(wrap, "KofiButton", PixelArt.KofiLogo(), Color.white, true);
-            logo.preserveAspect = true;
-            logo.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, 0f), new Vector2(60f, 48f));
-            var b = logo.gameObject.AddComponent<Button>();
-            b.targetGraphic = logo;
-            b.transition = Selectable.Transition.ColorTint;
-            var tint = ColorBlock.defaultColorBlock;
-            tint.highlightedColor = new Color(1f, 0.85f, 0.85f, 1f);
-            tint.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
-            b.colors = tint;
-            b.onClick.AddListener(() => Application.OpenURL(ModInfo.KofiUrl));
-            var label = UIKit.Text(wrap, "Label", "buy me a coffee!", 20, PixelArt.KofiRed, TextAnchor.LowerCenter);
-            label.rectTransform.Stretch(0, 2, 0, 0);
-            var hover = b.gameObject.AddComponent<QolHover>();
-            hover.OnEnter = () => { if (hint != null) hint.text = "Like the mod? You can support me on Ko-fi :)"; };
-            hover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
-        }
-
         private static Text AddText(RectTransform parent, string s, int size, Color color, float height)
         {
             var t = UIKit.Text(parent, "Text", s, size, color, TextAnchor.MiddleCenter);
@@ -315,8 +269,8 @@ namespace QualityOfLife
             srt.anchorMin = new Vector2(1f, 0f);
             srt.anchorMax = new Vector2(1f, 1f);
             srt.pivot = new Vector2(1f, 0.5f);
-            srt.sizeDelta = new Vector2(190f, -14f);
-            srt.anchoredPosition = new Vector2(-86f, 0f);
+            srt.sizeDelta = new Vector2(140f, -14f);
+            srt.anchoredPosition = new Vector2(-72f, 0f);
             var hover = row.gameObject.AddComponent<QolHover>();
             hover.OnEnter = () => { if (hint != null) hint.text = t.Hint; };
             hover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
