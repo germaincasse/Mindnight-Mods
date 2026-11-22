@@ -1,6 +1,6 @@
 # Prepare les fichiers d'une release GitHub dans dist/ :
-#   MindnightModsLauncher.exe, QualityOfLife.dll, Payload.dll, manifest.json (versions + empreintes SHA-256),
-#   MindnightMods-macOS.zip et MindnightMods-Linux.zip (installation a double-cliquer sur Mac et Linux).
+#   MindnightModsLauncher-<version>.exe, QualityOfLife-<version>.dll, Payload-<version>.dll, manifest.json
+#   (versions + empreintes SHA-256), MindnightMods-macOS-<tag>.zip et MindnightMods-Linux-<tag>.zip.
 # Le launcher lit https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/manifest.json
 # puis telecharge les fichiers de la release indiquee par "tag".
 #
@@ -34,9 +34,6 @@ Write-Host "Building launcher..."
 dotnet build (Join-Path $root "Launcher/MindnightModsLauncher.csproj") -c Release -nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "launcher build failed" }
 
-Copy-Item (Join-Path $root "QualityOfLife/bin/Release/QualityOfLife.dll") $dist
-Copy-Item (Join-Path $root "Payload/bin/Release/Payload.dll") $dist
-Copy-Item (Join-Path $root "Launcher/bin/Release/MindnightModsLauncher.exe") $dist
 
 function Sha([string]$p) { (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() }
 
@@ -44,23 +41,31 @@ $modVersion = [regex]::Match((Get-Content (Join-Path $root "QualityOfLife/src/Pl
 $payloadVersion = [regex]::Match((Get-Content (Join-Path $root "Payload/src/Plugin.cs") -Raw), 'Version = "([^"]+)"').Groups[1].Value
 $launcherVersion = [regex]::Match((Get-Content (Join-Path $root "Launcher/MindnightModsLauncher.csproj") -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
 
+# Fichiers de build nommes avec leur version (manifest.json garde son nom : le launcher le cherche a une adresse fixe)
+$launcherFile = "MindnightModsLauncher-$launcherVersion.exe"
+$qolFile = "QualityOfLife-$modVersion.dll"
+$payloadFile = "Payload-$payloadVersion.dll"
+Copy-Item (Join-Path $root "Launcher/bin/Release/MindnightModsLauncher.exe") (Join-Path $dist $launcherFile)
+Copy-Item (Join-Path $root "QualityOfLife/bin/Release/QualityOfLife.dll") (Join-Path $dist $qolFile)
+Copy-Item (Join-Path $root "Payload/bin/Release/Payload.dll") (Join-Path $dist $payloadFile)
+
 $manifest = [ordered]@{
     tag      = $Tag
     date     = (Get-Date -Format "yyyy-MM-dd")
-    launcher = [ordered]@{ version = $launcherVersion; file = "MindnightModsLauncher.exe"; sha256 = (Sha (Join-Path $dist "MindnightModsLauncher.exe")) }
+    launcher = [ordered]@{ version = $launcherVersion; file = $launcherFile; sha256 = (Sha (Join-Path $dist $launcherFile)) }
     bepinex  = [ordered]@{ version = $bepVersion; url = $bepUrl; sha256 = (Sha $bepZip) }
     # Anciens fichiers a supprimer chez les joueurs (le mod s'appelait "Dossier")
     obsolete = @("Dossier/Dossier.dll")
     mods     = @(
         [ordered]@{
             id = "QualityOfLife"; name = "Quality Of Life"; author = "Plimpton"; version = $modVersion
-            file = "QualityOfLife.dll"; folder = "QualityOfLife"; sha256 = (Sha (Join-Path $dist "QualityOfLife.dll"))
+            file = "QualityOfLife.dll"; asset = $qolFile; folder = "QualityOfLife"; sha256 = (Sha (Join-Path $dist $qolFile))
             description = "Notes, tags, hammer, flags, chat tools"
             changes = $Changes
         },
         [ordered]@{
             id = "Payload"; name = "Payload"; author = "Plimpton"; version = $payloadVersion
-            file = "Payload.dll"; folder = "Payload"; sha256 = (Sha (Join-Path $dist "Payload.dll"))
+            file = "Payload.dll"; asset = $payloadFile; folder = "Payload"; sha256 = (Sha (Join-Path $dist $payloadFile))
             description = "MAINFRAME + Payload role (all players need it)"
             changes = ""
         }
@@ -130,11 +135,11 @@ function New-Icns([string]$png256) {
 
 $script = [IO.File]::ReadAllText((Join-Path $root "MacLinux/install.sh"))
 $script = $script.Replace("__BEPINEX_VERSION__", $bepVersion).Replace("__QOL_VERSION__", $modVersion).Replace("__PAYLOAD_VERSION__", $payloadVersion)
-$qolBytes = [IO.File]::ReadAllBytes((Join-Path $dist "QualityOfLife.dll"))
-$payBytes = [IO.File]::ReadAllBytes((Join-Path $dist "Payload.dll"))
+$qolBytes = [IO.File]::ReadAllBytes((Join-Path $dist $qolFile))
+$payBytes = [IO.File]::ReadAllBytes((Join-Path $dist $payloadFile))
 
 # macOS : une appli "MINDNIGHT Mods Launcher.app" (le script s'ouvre en fenetres, sans terminal)
-$macZip = Join-Path $dist "MindnightMods-macOS.zip"
+$macZip = Join-Path $dist "MindnightMods-macOS-$Tag.zip"
 $zip = [System.IO.Compression.ZipFile]::Open($macZip, [System.IO.Compression.ZipArchiveMode]::Create)
 $app = "MINDNIGHT Mods Launcher.app/Contents"
 $plist = @"
@@ -168,7 +173,7 @@ $zip.Dispose()
 Set-ZipMadeByUnix $macZip
 
 # Linux / Steam Deck : un lanceur a double-cliquer (.sh) et un raccourci (.desktop)
-$linZip = Join-Path $dist "MindnightMods-Linux.zip"
+$linZip = Join-Path $dist "MindnightMods-Linux-$Tag.zip"
 $zip = [System.IO.Compression.ZipFile]::Open($linZip, [System.IO.Compression.ZipArchiveMode]::Create)
 $lf = "MINDNIGHT Mods Launcher"
 $linLauncher = "#!/usr/bin/env bash`n# MINDNIGHT Mods Launcher (Linux) : ouvre l'installation en fenetres (zenity / kdialog)`nDIR=`"`$(cd `"`$(dirname `"`$0`")`" && pwd)`"`nMINDNIGHT_MODS_GUI=1 exec bash `"`$DIR/files/install.sh`" `"`$@`"`n"

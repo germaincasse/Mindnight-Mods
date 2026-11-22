@@ -27,7 +27,7 @@ $headers = @{ Authorization = "token $token"; "User-Agent" = "mindnight-mods-rel
 
 if (-not $Notes) {
     $list = ($manifest.mods | ForEach-Object { "- $($_.name) $($_.version) by $($_.author): $($_.description)" }) -join "`n"
-    $Notes = "**Download [MindnightModsLauncher.exe](https://github.com/$repo/releases/latest/download/MindnightModsLauncher.exe)**, run it, tick the mods you want, click PLAY. It installs BepInEx and the mods, and keeps everything up to date.`n`n" +
+    $Notes = "**Windows: download $($manifest.launcher.file)**, run it, tick the mods you want, click PLAY. It installs BepInEx and the mods, and keeps everything up to date. macOS / Linux: download the MindnightMods zip for your system and double-click MINDNIGHT Mods Launcher inside.`n`n" +
              "- Launcher $($manifest.launcher.version)`n$list`n`n" +
              "Windows may warn you the first time (unsigned app): More info, then Run anyway."
 }

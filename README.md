@@ -6,7 +6,9 @@ Made by **Plimpton**. If you like it, you can [buy me a coffee!](https://ko-fi.c
 
 ## Download
 
-### [Download MindnightModsLauncher.exe](https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/MindnightModsLauncher.exe)
+### [Download the latest release](https://github.com/germaincasse/Mindnight-Mods/releases/latest)
+
+Windows: **MindnightModsLauncher-x.y.z.exe**. macOS: **MindnightMods-macOS-vX.zip**. Linux / Steam Deck: **MindnightMods-Linux-vX.zip**.
 
 Windows 10/11, nothing else to install. All versions are on the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases).
 
@@ -14,7 +16,7 @@ Windows 10/11, nothing else to install. All versions are on the [Releases page](
 
 ## Install (players)
 
-1. Download **`MindnightModsLauncher.exe`** (link above) and put it wherever you like.
+1. Download **`MindnightModsLauncher-x.y.z.exe`** from the latest release (link above) and put it wherever you like.
 2. Run it. It finds your MINDNIGHT install, sets up [BepInEx](https://github.com/BepInEx/BepInEx) (the mod loader) and downloads the mods.
 3. Click **PLAY**.
 
@@ -78,7 +80,7 @@ Untick a mod in the launcher to stop loading it, or untick **MODS ENABLED** to p
 - `QualityOfLife/`: the BepInEx 5 plugin (C#, Harmony patches, uGUI built at runtime).
 - `Payload/`: the Payload game mode plugin (works with or without QualityOfLife; with both installed, the offline test game offers a PAYLOAD mode where you are the Payload).
 - `Launcher/`: the launcher (WinForms, .NET Framework 4.8, no install needed).
-- `tools/make-release.ps1`: builds both and writes `dist/` (files + `manifest.json` with versions and SHA-256). Publish them as a GitHub release; the launcher reads `releases/latest/download/manifest.json`.
+- `tools/make-release.ps1`: builds both and writes `dist/` (files + `manifest.json` with versions and SHA-256). Every build file carries its version in its name; publish them all as a GitHub release (the launcher reads `releases/latest/download/manifest.json`, which keeps its name).
 
 Build: `dotnet build QualityOfLife -c Release` and `dotnet build Payload -c Release` (each copies its DLL into the game's `BepInEx/plugins` if found), then `dotnet build Launcher -c Release` (the launcher embeds both mods and BepInEx, so it can install everything without GitHub).
 

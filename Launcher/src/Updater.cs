@@ -16,6 +16,8 @@ namespace MindnightModsLauncher
         public string Author;
         public string Version;
         public string File;
+        /// <summary>Nom du fichier dans la release (versionne), si different du nom installe (File).</summary>
+        public string Asset;
         public string Folder;
         public string Sha256;
         public string Description;
@@ -92,6 +94,7 @@ namespace MindnightModsLauncher
                     Author = MiniJson.Str(md, "author"),
                     Version = MiniJson.Str(md, "version"),
                     File = MiniJson.Str(md, "file"),
+                    Asset = MiniJson.Str(md, "asset"),
                     Folder = MiniJson.Str(md, "folder"),
                     Sha256 = MiniJson.Str(md, "sha256"),
                     Description = MiniJson.Str(md, "description"),
@@ -408,7 +411,8 @@ namespace MindnightModsLauncher
         {
             string dest = ModPath(gameDir, mod);
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
-            Download(Info.AssetUrl(m.Tag, mod.File), dest, mod.Sha256, $"Updating {mod.Name} to v{mod.Version}", progress);
+            string asset = string.IsNullOrEmpty(mod.Asset) ? mod.File : mod.Asset;
+            Download(Info.AssetUrl(m.Tag, asset), dest, mod.Sha256, $"Updating {mod.Name} to v{mod.Version}", progress);
         }
 
         /// <summary>Supprime les anciens fichiers listes par le manifeste (et leur dossier s'il devient vide).</summary>
