@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # MINDNIGHT Mods for macOS and Linux: installs BepInEx (the mod loader) and the mods into MINDNIGHT.
-# Run it from a terminal:  bash install.sh
-# Options:  --status  --install  --uninstall  --enable  --disable  --game "<MINDNIGHT folder>"  --yes
+# Usually started by double-clicking "MINDNIGHT Mods Launcher" (windows, no terminal needed).
+# From a terminal:  bash install.sh [--status | --install | --uninstall | --enable | --disable] [--game "<folder>"] [--yes]
 #
-# Everything stays inside the MINDNIGHT folder. Nothing is sent anywhere.
+# Everything stays inside the MINDNIGHT folder (and the game's Steam launch option). Nothing is sent anywhere.
 
 set -u
 
@@ -12,40 +12,125 @@ BEPINEX_VERSION="__BEPINEX_VERSION__"
 QOL_VERSION="__QOL_VERSION__"
 PAYLOAD_VERSION="__PAYLOAD_VERSION__"
 APP_ID="667870"
+TITLE="MINDNIGHT Mods Launcher"
 
-# ------------------------------------------------------------------ affichage
+# ------------------------------------------------------------------ systeme
+
+OS="${MINDNIGHT_MODS_TEST_OS:-$(uname -s)}"   # variable de test seulement
+case "$OS" in
+    Darwin) PLATFORM="macos"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_macos_universal_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.dylib" ;;
+    Linux)  PLATFORM="linux"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_linux_x64_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.so" ;;
+    *) echo "This is for macOS and Linux. On Windows, use MindnightModsLauncher.exe."; exit 1 ;;
+esac
+
+# ------------------------------------------------------------------ interface : fenetres (Mac / Linux) ou terminal
+
+GUI=""
+pick_gui() {
+    if [ "$PLATFORM" = "macos" ] && command -v osascript >/dev/null 2>&1; then GUI="osascript"
+    elif command -v zenity >/dev/null 2>&1; then GUI="zenity"
+    elif command -v kdialog >/dev/null 2>&1; then GUI="kdialog"
+    else GUI=""; fi
+}
 
 if [ -t 1 ] && command -v tput >/dev/null 2>&1 && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]; then
     B="$(tput bold)"; R="$(tput setaf 1)"; G="$(tput setaf 2)"; Y="$(tput setaf 3)"; C="$(tput setaf 6)"; N="$(tput sgr0)"
 else
     B=""; R=""; G=""; Y=""; C=""; N=""
 fi
-say()   { printf '%s\n' "$*"; }
-title() { printf '\n%s%s%s\n' "$B" "$*" "$N"; }
-ok()    { printf '  %s[ OK ]%s %s\n' "$G" "$N" "$*"; }
-bad()   { printf '  %s[ -- ]%s %s\n' "$R" "$N" "$*"; }
-warn()  { printf '  %s[ !! ]%s %s\n' "$Y" "$N" "$*"; }
-tip()   { printf '         %s> %s%s\n' "$C" "$*" "$N"; }
-die()   { printf '\n%sError:%s %s\n' "$R" "$N" "$*"; exit 1; }
 
-ask_yes() {   # ask_yes "question" default(y/n)
-    local q="$1" def="${2:-y}" answer
-    if [ "${ASSUME_YES:-0}" = "1" ]; then [ "$def" = "y" ]; return; fi
-    if [ "$def" = "y" ]; then printf '%s [Y/n] ' "$q"; else printf '%s [y/N] ' "$q"; fi
-    read -r answer || answer=""
-    answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')"
-    [ -z "$answer" ] && answer="$def"
-    [ "$answer" = "y" ] || [ "$answer" = "yes" ]
+as_quote() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }   # texte -> chaine AppleScript
+
+# ui_info / ui_warn / ui_error texte
+ui_msg() {
+    local kind="$1" text="$2"
+    case "$GUI" in
+        osascript)
+            local icon="note"; [ "$kind" != "info" ] && icon="caution"
+            osascript -e "display dialog \"$(as_quote "$text")\" with title \"$TITLE\" buttons {\"OK\"} default button \"OK\" with icon $icon" >/dev/null 2>&1 ;;
+        zenity) zenity "--$([ "$kind" = info ] && echo info || ([ "$kind" = warn ] && echo warning || echo error))" --title="$TITLE" --width=480 --no-markup --text="$text" 2>/dev/null ;;
+        kdialog) kdialog --title "$TITLE" "--$([ "$kind" = info ] && echo msgbox || ([ "$kind" = warn ] && echo sorry || echo error))" "$text" 2>/dev/null ;;
+        *) printf '\n%s\n' "$text" ;;
+    esac
+}
+ui_info()  { ui_msg info "$1"; }
+ui_warn()  { ui_msg warn "$1"; }
+ui_error() { ui_msg error "$1"; }
+
+# ui_ask texte bouton_oui bouton_non -> 0 si oui
+ui_ask() {
+    local text="$1" yes="$2" no="$3" answer
+    case "$GUI" in
+        osascript) osascript -e "display dialog \"$(as_quote "$text")\" with title \"$TITLE\" buttons {\"$no\", \"$yes\"} default button \"$yes\"" 2>/dev/null | grep -q "button returned:$yes" ;;
+        zenity) zenity --question --title="$TITLE" --width=480 --no-markup --text="$text" --ok-label="$yes" --cancel-label="$no" 2>/dev/null ;;
+        kdialog) kdialog --title "$TITLE" --yesno "$text" --yes-label "$yes" --no-label "$no" 2>/dev/null ;;
+        *)
+            if [ "${ASSUME_YES:-0}" = "1" ]; then return 0; fi
+            printf '%s [%s / %s] ' "$text" "$yes" "$no"
+            read -r answer || answer=""
+            answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')"
+            [ -z "$answer" ] || [ "$answer" = "y" ] || [ "$answer" = "yes" ] || [ "$answer" = "$(printf '%s' "$yes" | tr '[:upper:]' '[:lower:]')" ] ;;
+    esac
 }
 
-# ------------------------------------------------------------------ systeme et jeu
+# ui_menu texte option1 option2 ... -> affiche l'option choisie (vide si annule)
+ui_menu() {
+    local text="$1"; shift
+    local items="" i n=1 answer
+    case "$GUI" in
+        osascript)
+            for i in "$@"; do items="$items${items:+, }\"$(as_quote "$i")\""; done
+            osascript -e "choose from list {$items} with title \"$TITLE\" with prompt \"$(as_quote "$text")\" default items {\"$(as_quote "$1")\"} OK button name \"Go\" cancel button name \"Quit\"" 2>/dev/null | grep -v '^false$' ;;
+        zenity)
+            zenity --list --title="$TITLE" --width=560 --height=460 --text="$text" --column="What do you want to do?" "$@" 2>/dev/null ;;
+        kdialog)
+            local args=(); for i in "$@"; do args+=("$i" "$i"); done
+            kdialog --title "$TITLE" --menu "$text" "${args[@]}" 2>/dev/null ;;
+        *)
+            # affichage sur stderr : seule l'option choisie sort sur stdout (capturee par l'appelant)
+            printf '\n%s\n' "$text" >&2
+            for i in "$@"; do printf '  %s%d%s) %s\n' "$B" "$n" "$N" "$i" >&2; n=$((n + 1)); done
+            printf 'Choice (empty = quit): ' >&2
+            read -r answer || answer=""
+            case "$answer" in ''|*[!0-9]*) return 0 ;; esac
+            n=1; for i in "$@"; do [ "$n" = "$answer" ] && { printf '%s' "$i"; return 0; }; n=$((n + 1)); done ;;
+    esac
+}
 
-OS="${MINDNIGHT_MODS_TEST_OS:-$(uname -s)}"   # variable de test seulement
-case "$OS" in
-    Darwin) PLATFORM="macos"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_macos_universal_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.dylib" ;;
-    Linux)  PLATFORM="linux"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_linux_x64_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.so" ;;
-    *) die "this script is for macOS and Linux. On Windows, use MindnightModsLauncher.exe." ;;
-esac
+# ui_mods : choix des mods a installer -> WANT_QOL / WANT_PAYLOAD (1/0) ; retourne 1 si annule
+ui_mods() {
+    local qol="Quality Of Life  (notes, tags, hammer, flags, chat tools)" pay="Payload  (MAINFRAME game mode, every player needs it)" out=""
+    WANT_QOL=1; WANT_PAYLOAD=1
+    case "$GUI" in
+        osascript)
+            out="$(osascript -e "choose from list {\"$qol\", \"$pay\"} with title \"$TITLE\" with prompt \"Mods to install (Cmd-click to change the selection):\" default items {\"$qol\", \"$pay\"} with multiple selections allowed and empty selection allowed" 2>/dev/null)" || return 1
+            [ "$out" = "false" ] && return 1 ;;
+        zenity)
+            out="$(zenity --list --checklist --title="$TITLE" --width=600 --height=260 --text="Mods to install:" --column="" --column="Mod" TRUE "$qol" TRUE "$pay" --separator="|" 2>/dev/null)" || return 1 ;;
+        kdialog)
+            out="$(kdialog --title "$TITLE" --checklist "Mods to install:" qol "$qol" on payload "$pay" on 2>/dev/null)" || return 1
+            out="$(printf '%s' "$out" | sed 's/qol/Quality Of Life/; s/payload/Payload/')" ;;
+        *)
+            ui_ask "Install Quality Of Life (notes, tags, hammer, flags, chat tools)?" "yes" "no" || WANT_QOL=0
+            ui_ask "Install Payload (MAINFRAME game mode, every player needs it)?" "yes" "no" || WANT_PAYLOAD=0
+            return 0 ;;
+    esac
+    printf '%s' "$out" | grep -q "Quality Of Life" || WANT_QOL=0
+    printf '%s' "$out" | grep -q "Payload" || WANT_PAYLOAD=0
+    return 0
+}
+
+ui_notify() {   # petite notification pendant l'installation (pas bloquante)
+    case "$GUI" in
+        osascript) osascript -e "display notification \"$(as_quote "$1")\" with title \"$TITLE\"" >/dev/null 2>&1 ;;
+        zenity|kdialog) command -v notify-send >/dev/null 2>&1 && notify-send "$TITLE" "$1" 2>/dev/null ;;
+        *) printf '  %s\n' "$1" ;;
+    esac
+}
+
+die() { ui_error "$1"; exit 1; }
+
+# ------------------------------------------------------------------ jeu et Steam
 
 steam_roots() {
     if [ "$PLATFORM" = "macos" ]; then
@@ -68,13 +153,25 @@ find_game() {
     while IFS= read -r root; do
         [ -d "$root" ] || continue
         if is_game_dir "$root/steamapps/common/MINDNIGHT"; then printf '%s' "$root/steamapps/common/MINDNIGHT"; return 0; fi
-        # autres bibliotheques Steam (disques externes...)
         if [ -f "$root/steamapps/libraryfolders.vdf" ]; then
             while IFS= read -r lib; do
                 if is_game_dir "$lib/steamapps/common/MINDNIGHT"; then printf '%s' "$lib/steamapps/common/MINDNIGHT"; return 0; fi
             done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$root/steamapps/libraryfolders.vdf")
         fi
     done < <(steam_roots)
+    return 1
+}
+
+# Si le jeu n'est pas trouve : on demande son dossier (fenetre de choix de dossier)
+ask_game_dir() {
+    local d=""
+    case "$GUI" in
+        osascript) d="$(osascript -e "POSIX path of (choose folder with prompt \"MINDNIGHT was not found. Pick the MINDNIGHT folder (in Steam: right-click MINDNIGHT > Manage > Browse local files):\")" 2>/dev/null)" ;;
+        zenity) d="$(zenity --file-selection --directory --title="Pick the MINDNIGHT folder (Steam: right-click MINDNIGHT > Manage > Browse local files)" 2>/dev/null)" ;;
+        kdialog) d="$(kdialog --title "Pick the MINDNIGHT folder" --getexistingdirectory "$HOME" 2>/dev/null)" ;;
+    esac
+    d="${d%/}"
+    [ -n "$d" ] && is_game_dir "$d" && { printf '%s' "$d"; return 0; }
     return 1
 }
 
@@ -87,23 +184,77 @@ game_executable() {   # Linux : le binaire Unity ; macOS : le dossier .app
     fi
 }
 
-# le jeu tourne-t-il ? (Linux : MINDNIGHT.x86_64, macOS : MINDNIGHT.app/Contents/MacOS/...)
-game_running() { pgrep -f "MINDNIGHT\.x86_64|MINDNIGHT\.app/Contents/MacOS" >/dev/null 2>&1; }
+game_running()  { pgrep -f "MINDNIGHT\.x86_64|MINDNIGHT\.app/Contents/MacOS" >/dev/null 2>&1; }
+steam_running() { pgrep -x steam >/dev/null 2>&1 || pgrep -x steam_osx >/dev/null 2>&1 || pgrep -f "Steam\.app/Contents/MacOS" >/dev/null 2>&1; }
 
 launch_option() {
     if [ "$PLATFORM" = "macos" ]; then printf '"%s/run_bepinex.sh" %%command%%' "$1"; else printf './run_bepinex.sh %%command%%'; fi
 }
 
-# L'option de lancement est-elle deja reglee dans Steam ? (lecture seule de localconfig.vdf)
-launch_option_set() {
+local_configs() {
     local root cfg
     while IFS= read -r root; do
-        for cfg in "$root"/userdata/*/config/localconfig.vdf; do
-            [ -f "$cfg" ] || continue
-            awk -v id="\"$APP_ID\"" '$1 == id { found = 1 } found && /LaunchOptions/ { print; exit }' "$cfg" | grep -q "run_bepinex" && return 0
-        done
+        for cfg in "$root"/userdata/*/config/localconfig.vdf; do [ -f "$cfg" ] && printf '%s\n' "$cfg"; done
     done < <(steam_roots)
+}
+
+launch_option_set() {
+    local cfg
+    while IFS= read -r cfg; do
+        awk -v id="\"$APP_ID\"" '$1 == id { found = 1 } found && /LaunchOptions/ { print; exit }' "$cfg" | grep -q "run_bepinex" && return 0
+    done < <(local_configs)
     return 1
+}
+
+# Reecrit localconfig.vdf avec "LaunchOptions" = $VDF_VAL pour MINDNIGHT (vide = supprime). Steam doit etre ferme.
+vdf_launch() {
+    awk -v id="\"$APP_ID\"" '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    function tabs(n,   s, i) { s = ""; for (i = 0; i < n; i++) s = s "\t"; return s }
+    BEGIN { val = ENVIRON["VDF_VAL"]; depth = 0; apps = 0; app = 0; done = 0 }
+    {
+        t = trim($0)
+        if (t == "{") {
+            depth++
+            key[depth] = pending; pending = ""
+            print
+            if (apps && depth == apps + 1 && key[depth] == id) {
+                app = depth
+                if (val != "") { print tabs(depth) "\"LaunchOptions\"\t\t\"" val "\""; done = 1 }
+            }
+            if (!apps && tolower(key[depth]) == "\"apps\"" && tolower(key[depth - 1]) == "\"steam\"") apps = depth
+            next
+        }
+        if (t == "}") {
+            if (apps && depth == apps && !done && val != "") {
+                print tabs(depth) id
+                print tabs(depth) "{"
+                print tabs(depth + 1) "\"LaunchOptions\"\t\t\"" val "\""
+                print tabs(depth) "}"
+                done = 1
+            }
+            if (depth == app) app = 0
+            if (depth == apps) apps = -1
+            depth--
+            print
+            next
+        }
+        if (app && depth == app && t ~ /^"LaunchOptions"/) next
+        if (t ~ /^"[^"]*"$/) pending = t
+        print
+    }' "$1"
+}
+
+# Regle (ou retire, si $1 vide) l'option de lancement dans tous les comptes Steam de ce PC. 0 si fait, 2 si Steam est ouvert.
+write_launch_option() {
+    local value="$1" cfg count=0
+    steam_running && return 2
+    export VDF_VAL; VDF_VAL="$(printf '%s' "$value" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+    while IFS= read -r cfg; do
+        [ -f "$cfg.mindnight-mods.bak" ] || cp -f "$cfg" "$cfg.mindnight-mods.bak"
+        if vdf_launch "$cfg" > "$cfg.tmp" && [ -s "$cfg.tmp" ]; then mv -f "$cfg.tmp" "$cfg"; count=$((count + 1)); else rm -f "$cfg.tmp"; fi
+    done < <(local_configs)
+    [ "$count" -gt 0 ]
 }
 
 copy_to_clipboard() {
@@ -114,145 +265,132 @@ copy_to_clipboard() {
     else return 1; fi
 }
 
-unzip_to() {   # unzip_to archive dossier
+unzip_to() {
     if command -v unzip >/dev/null 2>&1; then unzip -oq "$1" -d "$2"
     elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$1" -C "$2"
     elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -e "$1" "$2"
-    else die "no tool to open zip files (install 'unzip')."; fi
+    else return 1; fi
 }
 
-set_script_value() {   # set_script_value fichier cle valeur  (dans run_bepinex.sh)
-    local f="$1" k="$2" v="$3"
-    sed "s|^$k=.*|$k=\"$v\"|" "$f" > "$f.tmp" && mv "$f.tmp" "$f" && chmod +x "$f"
-}
-
+set_script_value() { sed "s|^$2=.*|$2=\"$3\"|" "$1" > "$1.tmp" && mv "$1.tmp" "$1" && chmod +x "$1"; }
 script_value() { sed -n "s/^$2=\"\(.*\)\"/\1/p" "$1" | head -n 1; }
-
 mod_version() { [ -f "$1/version.txt" ] && cat "$1/version.txt" || printf '?'; }
 
 # ------------------------------------------------------------------ diagnostic
 
-status() {
-    title "MINDNIGHT Mods: status ($PLATFORM)"
-    GAME="$(find_game)" || GAME=""
-    if [ -z "$GAME" ]; then
-        bad "MINDNIGHT not found."
-        tip "Install MINDNIGHT with Steam, or give its folder: bash install.sh --game \"/path/to/MINDNIGHT\""
-        tip "In Steam: right-click MINDNIGHT > Manage > Browse local files shows that folder."
-        return 1
-    fi
-    ok "MINDNIGHT found: $GAME"
-
+# STATUS : texte (une ligne par point), PROBLEMS : nombre de choses a regler
+build_status() {
+    STATUS=""; PROBLEMS=0
+    add_ok()  { STATUS="$STATUS[OK]  $1"$'\n'; }
+    add_bad() { STATUS="$STATUS[--]  $1"$'\n'; PROBLEMS=$((PROBLEMS + 1)); }
+    add_tip() { STATUS="$STATUS        -> $1"$'\n'; }
+    if [ -z "${GAME:-}" ]; then add_bad "MINDNIGHT not found."; return; fi
+    add_ok "MINDNIGHT found: $GAME"
     if [ -f "$GAME/BepInEx/core/BepInEx.dll" ] && [ -f "$GAME/run_bepinex.sh" ] && [ -f "$GAME/$DOORSTOP_LIB" ]; then
-        ok "BepInEx (the mod loader) is installed."
-        if [ "$(script_value "$GAME/run_bepinex.sh" enabled)" = "0" ]; then
-            warn "Mods are DISABLED: the game starts vanilla."
-            tip "Turn them back on: bash install.sh --enable"
-        fi
-        if [ -z "$(script_value "$GAME/run_bepinex.sh" executable_name)" ]; then
-            warn "run_bepinex.sh doesn't know the game executable yet."
-            tip "Run the installation again to fix it: bash install.sh --install"
-        fi
+        add_ok "BepInEx (the mod loader) is installed."
+        if [ "$(script_value "$GAME/run_bepinex.sh" enabled)" = "0" ]; then add_bad "Mods are turned off: the game starts vanilla."; add_tip "Choose 'Turn the mods back on'."; fi
     else
-        bad "BepInEx (the mod loader) is not installed."
-        tip "Choose 'Install' below: it is included in this package."
+        add_bad "BepInEx (the mod loader) is not installed."; add_tip "Choose 'Install / update'."
     fi
-
     local d="$GAME/BepInEx/plugins"
-    if [ -f "$d/QualityOfLife/QualityOfLife.dll" ]; then ok "Quality Of Life v$(mod_version "$d/QualityOfLife") installed (this package: v$QOL_VERSION)."
-    else bad "Quality Of Life is not installed (this package: v$QOL_VERSION)."; fi
-    if [ -f "$d/Payload/Payload.dll" ]; then ok "Payload v$(mod_version "$d/Payload") installed (this package: v$PAYLOAD_VERSION)."
-    else bad "Payload is not installed (this package: v$PAYLOAD_VERSION). Optional: a MAINFRAME game mode where every player needs it."; fi
-
-    if launch_option_set; then
-        ok "Steam launch option is set: Steam starts the game with BepInEx."
-    else
-        warn "Steam launch option not found: without it, the mods do NOT load."
-        tip "Set it once in Steam: right-click MINDNIGHT > Properties > General > Launch Options, and paste:"
-        tip "$(launch_option "$GAME")"
-    fi
+    if [ -f "$d/QualityOfLife/QualityOfLife.dll" ]; then
+        add_ok "Quality Of Life v$(mod_version "$d/QualityOfLife") installed."
+        [ "$(mod_version "$d/QualityOfLife")" != "$QOL_VERSION" ] && add_tip "This package has v$QOL_VERSION: 'Install / update' updates it."
+    else STATUS="$STATUS[  ]  Quality Of Life is not installed (this package: v$QOL_VERSION)."$'\n'; fi
+    if [ -f "$d/Payload/Payload.dll" ]; then
+        add_ok "Payload v$(mod_version "$d/Payload") installed."
+        [ "$(mod_version "$d/Payload")" != "$PAYLOAD_VERSION" ] && add_tip "This package has v$PAYLOAD_VERSION: 'Install / update' updates it."
+    else STATUS="$STATUS[  ]  Payload is not installed (optional, this package: v$PAYLOAD_VERSION)."$'\n'; fi
+    if launch_option_set; then add_ok "Steam launch option is set: Steam starts the game with the mods."
+    else add_bad "Steam launch option is not set: without it the mods do NOT load."; add_tip "'Install / update' sets it for you (Steam must be closed)."; fi
     return 0
 }
 
-# ------------------------------------------------------------------ installation
+print_status() {
+    printf '\n%sMINDNIGHT Mods: status (%s)%s\n' "$B" "$PLATFORM" "$N"
+    printf '%s' "$STATUS" | sed -e "s/^\[OK\]/  $G[ OK ]$N/" -e "s/^\[--\]/  $R[ -- ]$N/" -e "s/^\[  \]/  [    ]/" -e "s/^        ->/         $C>$N/"
+}
+
+# ------------------------------------------------------------------ actions
+
+set_launch_option_flow() {   # regle l'option de lancement, avec aide si Steam est ouvert
+    local opt rc; opt="$(launch_option "$GAME")"
+    while true; do
+        write_launch_option "$opt"; rc=$?
+        if [ $rc -eq 0 ]; then LAUNCH_MSG="The Steam launch option is set: just press Play in Steam."; return 0; fi
+        if [ $rc -eq 2 ] && ui_ask "Steam is open. To set the launch option for you, close Steam completely (Steam > Exit), then click 'Retry'.
+
+Or set it yourself: in Steam, right-click MINDNIGHT > Properties > General > Launch Options, and paste:
+$opt" "Retry" "I'll do it myself"; then continue; fi
+        if copy_to_clipboard "$opt"; then
+            LAUNCH_MSG="Set the Steam launch option yourself (it is in your clipboard): right-click MINDNIGHT > Properties > General > Launch Options, and paste:
+$opt"
+        else
+            LAUNCH_MSG="Set the Steam launch option yourself: right-click MINDNIGHT > Properties > General > Launch Options, and type:
+$opt"
+        fi
+        return 1
+    done
+}
 
 install_mods() {
-    title "Installing"
-    GAME="$(find_game)" || die "MINDNIGHT not found. Give its folder: bash install.sh --game \"/path/to/MINDNIGHT\""
-    if game_running; then die "MINDNIGHT is running: close it first, then run this script again."; fi
-    [ -f "$BEPINEX_ZIP" ] || die "missing $(basename "$BEPINEX_ZIP") next to this script. Extract the whole package before running it."
+    game_running && die "MINDNIGHT is running: close it, then start the launcher again."
+    [ -f "$BEPINEX_ZIP" ] || die "Some files of the package are missing ($(basename "$BEPINEX_ZIP")). Download the package again and keep its folders together."
+    ui_mods || return 0
 
-    say "  1/4  BepInEx $BEPINEX_VERSION (the mod loader) goes into: $GAME"
-    unzip_to "$BEPINEX_ZIP" "$GAME" || die "could not extract BepInEx."
-    local exe; exe="$(game_executable "$GAME")"
-    set_script_value "$GAME/run_bepinex.sh" executable_name "$exe"
+    ui_notify "Installing BepInEx $BEPINEX_VERSION..."
+    unzip_to "$BEPINEX_ZIP" "$GAME" || die "Could not extract BepInEx (no unzip tool found: install 'unzip')."
+    set_script_value "$GAME/run_bepinex.sh" executable_name "$(game_executable "$GAME")"
     set_script_value "$GAME/run_bepinex.sh" enabled "1"
     if [ "$PLATFORM" = "macos" ]; then
-        # macOS : fichiers telecharges marques "quarantaine" -> le jeu refuserait de charger BepInEx
+        # fichiers telecharges marques "quarantaine" : macOS refuserait de charger BepInEx
         xattr -dr com.apple.quarantine "$GAME/$DOORSTOP_LIB" "$GAME/run_bepinex.sh" "$GAME/BepInEx" 2>/dev/null || true
     fi
-    ok "BepInEx installed (game executable: ${exe:-not found}, the launch option still works without it)."
 
-    say "  2/4  Mods"
     mkdir -p "$GAME/BepInEx/plugins"
-    # anciennes versions : l'ancien nom du mod (Dossier) et les restes de telechargement
-    rm -rf "$GAME/BepInEx/plugins/Dossier" 2>/dev/null
-    find "$GAME/BepInEx/plugins" -name "*.download" -delete 2>/dev/null
-    if ask_yes "     Install Quality Of Life (notes, tags, hammer, flags, chat tools...)?" y; then
+    rm -rf "$GAME/BepInEx/plugins/Dossier" 2>/dev/null                 # ancien nom de Quality Of Life
+    find "$GAME/BepInEx/plugins" -name "*.download" -delete 2>/dev/null  # restes de telechargements
+    local done_list=""
+    if [ "$WANT_QOL" = "1" ]; then
         mkdir -p "$GAME/BepInEx/plugins/QualityOfLife"
         cp -f "$HERE/mods/QualityOfLife.dll" "$GAME/BepInEx/plugins/QualityOfLife/" && printf '%s' "$QOL_VERSION" > "$GAME/BepInEx/plugins/QualityOfLife/version.txt"
-        ok "Quality Of Life v$QOL_VERSION installed."
-    else
-        rm -rf "$GAME/BepInEx/plugins/QualityOfLife"; say "     Quality Of Life skipped (removed if it was installed)."
-    fi
-    if ask_yes "     Install Payload (MAINFRAME game mode, every player needs it)?" y; then
+        done_list="$done_list- Quality Of Life v$QOL_VERSION"$'\n'
+    else rm -rf "$GAME/BepInEx/plugins/QualityOfLife"; fi
+    if [ "$WANT_PAYLOAD" = "1" ]; then
         mkdir -p "$GAME/BepInEx/plugins/Payload"
         cp -f "$HERE/mods/Payload.dll" "$GAME/BepInEx/plugins/Payload/" && printf '%s' "$PAYLOAD_VERSION" > "$GAME/BepInEx/plugins/Payload/version.txt"
-        ok "Payload v$PAYLOAD_VERSION installed."
-    else
-        rm -rf "$GAME/BepInEx/plugins/Payload"; say "     Payload skipped (removed if it was installed)."
-    fi
+        done_list="$done_list- Payload v$PAYLOAD_VERSION"$'\n'
+    else rm -rf "$GAME/BepInEx/plugins/Payload"; fi
 
-    say "  3/4  Steam launch option (needed once, Steam must start the game through BepInEx)"
-    local opt; opt="$(launch_option "$GAME")"
-    if launch_option_set; then
-        ok "Already set in Steam."
-    else
-        warn "In Steam: right-click MINDNIGHT > Properties > General > Launch Options, and paste:"
-        say "         $B$opt$N"
-        if copy_to_clipboard "$opt"; then tip "It is already in your clipboard: just paste it."; fi
-        tip "Steam must be the one launching MINDNIGHT (Play button in Steam), with this option."
-    fi
+    LAUNCH_MSG=""
+    set_launch_option_flow
+    ui_info "Done! BepInEx $BEPINEX_VERSION is installed, with:
+${done_list:-(no mod)}
+$LAUNCH_MSG
 
-    say "  4/4  Done"
-    ok "Start MINDNIGHT from Steam. In the main menu, 'Quality Of Life ... loaded' at the bottom means it works."
-    tip "Nothing at the bottom of the main menu? Check the launch option, then run: bash install.sh --status"
-    tip "BepInEx writes a log in: $GAME/BepInEx/LogOutput.log (useful if something goes wrong)."
+Start MINDNIGHT from Steam: 'Quality Of Life ... loaded' at the bottom of the main menu means it works. Problem? Open this launcher again: it shows what is missing."
 }
 
 uninstall_mods() {
-    title "Uninstalling"
-    GAME="$(find_game)" || die "MINDNIGHT not found."
-    if game_running; then die "MINDNIGHT is running: close it first."; fi
-    ask_yes "Remove BepInEx and all the mods from $GAME?" n || { say "Nothing removed."; return; }
+    game_running && die "MINDNIGHT is running: close it first."
+    ui_ask "Remove BepInEx and every mod from MINDNIGHT? The game goes back to vanilla." "Uninstall" "Cancel" || return 0
     rm -rf "$GAME/BepInEx" "$GAME/run_bepinex.sh" "$GAME/$DOORSTOP_LIB" "$GAME/.doorstop_version" "$GAME/changelog.txt"
-    ok "BepInEx and the mods were removed: MINDNIGHT is vanilla again."
-    tip "Also clear the Steam launch option (right-click MINDNIGHT > Properties > General > Launch Options),"
-    tip "otherwise Steam can't start the game."
+    local msg="BepInEx and the mods were removed: MINDNIGHT is vanilla again."
+    if write_launch_option ""; then msg="$msg The Steam launch option was cleared too."
+    else msg="$msg Now clear the Steam launch option (right-click MINDNIGHT > Properties > General > Launch Options), otherwise Steam can't start the game."; fi
+    ui_info "$msg"
 }
 
 set_enabled() {
-    GAME="$(find_game)" || die "MINDNIGHT not found."
-    [ -f "$GAME/run_bepinex.sh" ] || die "BepInEx is not installed: run bash install.sh --install first."
+    [ -f "$GAME/run_bepinex.sh" ] || die "BepInEx is not installed: choose 'Install / update' first."
     set_script_value "$GAME/run_bepinex.sh" enabled "$1"
-    if [ "$1" = "1" ]; then ok "Mods enabled."; else ok "Mods disabled: the game starts vanilla (the launch option can stay)."; fi
+    if [ "$1" = "1" ]; then ui_info "Mods turned back on."; else ui_info "Mods turned off: the game starts vanilla. Open the launcher again to turn them back on."; fi
 }
 
 # ------------------------------------------------------------------ main
 
-ACTION=""
-GAME_DIR=""
-ASSUME_YES=0
+ACTION=""; GAME_DIR=""; ASSUME_YES=0; FORCE_TERMINAL=0
+ARGS=("$@")
 while [ $# -gt 0 ]; do
     case "$1" in
         --status) ACTION="status" ;;
@@ -262,31 +400,56 @@ while [ $# -gt 0 ]; do
         --disable) ACTION="disable" ;;
         --game) shift; GAME_DIR="${1:-}" ;;
         --yes|-y) ASSUME_YES=1 ;;
+        --terminal) FORCE_TERMINAL=1 ;;
         -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
-        *) die "unknown option: $1 (see bash install.sh --help)" ;;
+        *) echo "unknown option: $1 (see bash install.sh --help)"; exit 1 ;;
     esac
     shift
 done
 
-say "${B}MINDNIGHT Mods${N} for macOS and Linux  -  Quality Of Life v$QOL_VERSION, Payload v$PAYLOAD_VERSION, BepInEx $BEPINEX_VERSION"
+# Fenetres si on n'est pas dans un terminal (double-clic), ou si MINDNIGHT_MODS_GUI est defini ; terminal sinon
+if [ "$FORCE_TERMINAL" = "0" ] && [ "$ASSUME_YES" = "0" ] && { [ ! -t 0 ] || [ -n "${MINDNIGHT_MODS_GUI:-}" ]; }; then pick_gui; fi
+if [ -z "$GUI" ] && [ ! -t 0 ] && [ "$ASSUME_YES" = "0" ] && [ "$FORCE_TERMINAL" = "0" ]; then
+    # double-clic sans outil de fenetres (Linux sans zenity ni kdialog) : on ouvre un terminal
+    for term in x-terminal-emulator konsole gnome-terminal xfce4-terminal xterm; do
+        if command -v "$term" >/dev/null 2>&1; then
+            case "$term" in
+                gnome-terminal) exec "$term" -- bash "$0" --terminal "${ARGS[@]+"${ARGS[@]}"}" ;;
+                *) exec "$term" -e bash "$0" --terminal "${ARGS[@]+"${ARGS[@]}"}" ;;
+            esac
+        fi
+    done
+fi
+
+GAME="$(find_game)" || GAME=""
+if [ -z "$GAME" ] && [ -n "$GUI" ]; then
+    ui_warn "MINDNIGHT was not found in your Steam libraries. Pick its folder in the next window."
+    GAME="$(ask_game_dir)" || GAME=""
+fi
+[ -n "$GAME" ] || die "MINDNIGHT not found. Install it with Steam, or give its folder: bash install.sh --game \"/path/to/MINDNIGHT\""
+
+build_status
 case "$ACTION" in
-    status) status ;;
+    status) print_status ;;
     install) install_mods ;;
     uninstall) uninstall_mods ;;
     enable) set_enabled 1 ;;
     disable) set_enabled 0 ;;
     *)
-        status
-        say ""
-        say "  ${B}1${N}) Install / update the mods   ${B}2${N}) Disable   ${B}3${N}) Enable   ${B}4${N}) Uninstall everything   ${B}5${N}) Quit"
-        printf 'Choice: '
-        read -r choice || choice="5"
+        [ -z "$GUI" ] && print_status
+        if [ "$PROBLEMS" -eq 0 ]; then header="Everything is ready: start MINDNIGHT from Steam."; else header="Something is not ready yet ($PROBLEMS). 'Install / update' fixes it."; fi
+        if [ -n "$GUI" ]; then
+            menu_text="MINDNIGHT Mods  -  Quality Of Life v$QOL_VERSION, Payload v$PAYLOAD_VERSION, BepInEx $BEPINEX_VERSION
+
+$STATUS
+$header"
+        else menu_text="$header"; fi
+        choice="$(ui_menu "$menu_text" "Install / update the mods" "Turn the mods off (play vanilla)" "Turn the mods back on" "Uninstall everything")"
         case "$choice" in
-            1) install_mods ;;
-            2) set_enabled 0 ;;
-            3) set_enabled 1 ;;
-            4) uninstall_mods ;;
-            *) say "Bye." ;;
+            "Install / update the mods") install_mods ;;
+            "Turn the mods off (play vanilla)") set_enabled 0 ;;
+            "Turn the mods back on") set_enabled 1 ;;
+            "Uninstall everything") uninstall_mods ;;
         esac
         ;;
 esac

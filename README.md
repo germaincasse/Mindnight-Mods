@@ -35,7 +35,7 @@ It does not run in the background, does not need admin rights, and does not touc
 
 ### macOS and Linux
 
-Download **MindnightMods-MacLinux.zip** from the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases), extract it, and run `bash install.sh` in a terminal. It shows what is installed and what is missing, installs BepInEx and the mods, and tells you the Steam launch option to set once (`./run_bepinex.sh %command%` on Linux / Steam Deck, the full path on macOS). See the README.txt inside for every step.
+Download **MindnightMods-macOS.zip** or **MindnightMods-Linux.zip** from the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases), extract it, and double-click **MINDNIGHT Mods Launcher** (no terminal needed). It shows what is installed and what is missing, installs BepInEx and the mods, and sets the Steam launch option for you when Steam is closed (otherwise it copies it to your clipboard). macOS asks to confirm the first time because the app isn't signed by Apple; the README inside each package explains every step, and `bash install.sh` does the same in a terminal.
 
 ## Quality Of Life
 
