@@ -35,7 +35,7 @@ It does not run in the background, does not need admin rights, and does not touc
 
 ## QualityOfLife
 
-Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (numbers, hammer, flags, node pips, timestamps, text size, timer) can be changed there, all on one screen.
+Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (numbers, hammer, flags, node pips, timestamps, text size, timer) and the login fix can be changed there, all on one screen.
 
 **Players**
 - **Player numbers**: `1 - Name`, counted from the first proposer, counter-clockwise.

@@ -74,9 +74,10 @@ namespace QualityOfLife
 
             GameTimer = Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration, kept across reconnections");
 
-            // Pas dans le panneau (rien a voir pour le joueur), seulement dans le fichier de config.
+            AuthFix = Add(cfg, CatGame, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
+
+            // Pas dans le panneau, seulement dans le fichier de config.
             ModPauseMenu = Hidden(cfg, "Game", "PauseMenu", true, "Escape in game opens the mod panel, with the sound sliders, instead of the game's menu.");
-            AuthFix = Hidden(cfg, "Network", "LoginFix", true, "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
 
             ChatWidth = cfg.Bind("Chat", "Width", 0f, "Chat width chosen by dragging (0 = original size).");
             ChatHeight = cfg.Bind("Chat", "Height", 0f, "Chat height chosen by dragging (0 = original size).");

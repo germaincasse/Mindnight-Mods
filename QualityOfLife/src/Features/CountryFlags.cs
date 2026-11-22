@@ -22,7 +22,11 @@ namespace QualityOfLife
     /// </summary>
     internal static class CountryFlags
     {
-        private const float CacheDays = 14f;
+        // Un pays connu reste affiche, mais on relit le profil tous les 2 jours (un joueur peut changer de pays).
+        private const float RefreshDays = 2f;
+        // Apres un echec reseau, on ne reessaie pas ce profil avant 10 minutes.
+        private const float RetryMinutes = 10f;
+        private static readonly Dictionary<string, DateTime> lastAttempt = new Dictionary<string, DateTime>();
 
         private static Texture2D atlas;
         private static readonly Dictionary<string, Rect> cells = new Dictionary<string, Rect>();
@@ -144,15 +148,27 @@ namespace QualityOfLife
             catch { }
         }
 
-        /// <summary>Code pays ("fr") si connu, "" si le profil n'en indique pas, null si pas encore lu (la lecture est lancee).</summary>
+        /// <summary>
+        /// Code pays ("fr") si connu, "" si le profil n'en indique pas, null si pas encore lu (la lecture est lancee).
+        /// Un pays deja connu est rendu tout de suite ; s'il date de plus de 2 jours, le profil est relu en fond.
+        /// </summary>
         public static string CountryOf(string steamId)
         {
             if (string.IsNullOrEmpty(steamId) || !Settings.CountryFlags.Value) return null;
             if (cache == null) LoadCache();
-            if (cache.TryGetValue(steamId, out var e) && (DateTime.UtcNow - new DateTime(e.Ticks, DateTimeKind.Utc)).TotalDays < CacheDays)
+            if (cache.TryGetValue(steamId, out var e))
+            {
+                if ((DateTime.UtcNow - new DateTime(e.Ticks, DateTimeKind.Utc)).TotalDays >= RefreshDays) Request(steamId);
                 return e.Country;
-            if (queued.Add(steamId)) queue.Enqueue(steamId);
+            }
+            Request(steamId);
             return null;
+        }
+
+        private static void Request(string steamId)
+        {
+            if (lastAttempt.TryGetValue(steamId, out var at) && (DateTime.UtcNow - at).TotalMinutes < RetryMinutes) return;
+            if (queued.Add(steamId)) queue.Enqueue(steamId);
         }
 
         public static void Tick()
@@ -166,6 +182,7 @@ namespace QualityOfLife
 
         private static IEnumerator Fetch(string steamId)
         {
+            lastAttempt[steamId] = DateTime.UtcNow;
             string cc = null;
             using (var req = UnityWebRequest.Get("https://steamcommunity.com/profiles/" + steamId))
             {

@@ -15,7 +15,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "QualityOfLife";
         public const string Author = "Plimpton";
-        public const string Version = "0.4.0";
+        public const string Version = "0.4.1";
         public const string RepoUrl = "https://github.com/germaincasse/Mindnight-Mods";
     }
 
