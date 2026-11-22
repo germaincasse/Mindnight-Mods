@@ -10,6 +10,63 @@ namespace Payload
     internal static class Icons
     {
         private static Sprite payload;
+        private static Sprite adminOrScriptie;
+
+        /// <summary>
+        /// Icone "Admin or Scriptie" : celle de l'Admin en haut a gauche, celle du Scriptie en bas a droite,
+        /// fondues le long de la diagonale. Faite a partir des vraies icones du jeu.
+        /// </summary>
+        public static Sprite AdminOrScriptie(Sprite admin, Sprite scriptie)
+        {
+            if (adminOrScriptie != null) return adminOrScriptie;
+            if (admin == null || scriptie == null) return admin ?? scriptie;
+            var a = Read(admin);
+            var s = Read(scriptie);
+            int w = Mathf.Min(a.width, s.width), h = Mathf.Min(a.height, s.height);
+            var pa = a.GetPixels32();
+            var ps = s.GetPixels32();
+            var px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int fromTop = h - 1 - y;                    // la texture a son origine en bas
+                    float d = x + fromTop - (w - 1);            // 0 sur la diagonale
+                    float t = Mathf.Clamp01((d + 4f) / 8f);
+                    px[y * w + x] = Color32.Lerp(pa[y * a.width + x], ps[y * s.width + x], t);
+                }
+            Object.Destroy(a);
+            Object.Destroy(s);
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.DontUnloadUnusedAsset,
+                name = "admin_or_scriptie_logo",
+            };
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            adminOrScriptie = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+            adminOrScriptie.name = "admin_or_scriptie_logo";
+            adminOrScriptie.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            return adminOrScriptie;
+        }
+
+        /// <summary>Pixels d'un sprite du jeu (ses textures ne sont pas lisibles directement : copie via le GPU).</summary>
+        private static Texture2D Read(Sprite sprite)
+        {
+            var src = sprite.texture;
+            var r = sprite.textureRect;
+            var rt = RenderTexture.GetTemporary(src.width, src.height, 0, RenderTextureFormat.ARGB32);
+            var previous = RenderTexture.active;
+            Graphics.Blit(src, rt);
+            RenderTexture.active = rt;
+            var copy = new Texture2D((int)r.width, (int)r.height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(r.x, r.y, r.width, r.height), 0, 0);
+            copy.Apply();
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(rt);
+            return copy;
+        }
 
         // 3x5, comme les lettres de l'icone ADMIN du jeu
         private static readonly Dictionary<char, string[]> Font = new Dictionary<char, string[]>

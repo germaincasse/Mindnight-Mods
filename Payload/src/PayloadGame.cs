@@ -21,8 +21,8 @@ namespace Payload
     ///      le Scriptie dit "je suis le Scriptie", les autres ne disent rien de particulier.
     ///   2. Deux secondes plus tard, chacun renvoie un message : celui du Payload dit qu'il connait les 2 roles.
     ///   3. Le joueur numero 1 (premier proposeur) annonce en clair que le mode est pret, ou pourquoi il ne l'est pas.
-    /// Le Payload voit en haut a gauche son role (icone verte) puis l'Admin et le Scriptie, comme le jeu affiche
-    /// les roles connus. A la fin de la partie, chaque mod affiche qui etait le Payload.
+    /// Le Payload voit en haut a gauche son role (icone verte) puis les deux joueurs en "Admin or Scriptie" (il ne sait
+    /// pas qui est qui), comme le jeu affiche les roles connus. A la fin, chaque mod affiche qui etait le Payload.
     /// La cle est commune a tous les mods : le but est que les messages soient illisibles, pas incassables.
     /// </summary>
     internal static class PayloadGame
@@ -237,8 +237,8 @@ namespace Payload
         // ------------------------------------------------------------------ interface du Payload
 
         /// <summary>
-        /// En haut a gauche, comme les roles connus du jeu : notre ligne devient "Payload" (icone verte), puis
-        /// l'Admin et le Scriptie avec leurs icones.
+        /// En haut a gauche, comme les roles connus du jeu : notre ligne devient "Payload" (icone verte), puis les deux
+        /// joueurs en "Admin or Scriptie", dans l'ordre des sieges : le Payload ne doit pas savoir qui est qui.
         /// </summary>
         private static void ShowUi()
         {
@@ -253,12 +253,21 @@ namespace Payload
             self.imgIcon.sprite = Icons.Payload();
             self.txtRole.text = "Payload";
             var tip = self.GetComponent<TooltipTrigger>();
-            if (tip != null) tip.tooltipString = "You are the Payload: an agent who knows who the Admin and the Scriptie are.";
+            if (tip != null) tip.tooltipString = "You are the Payload: an agent who knows two names. One is the Admin, the other is the Scriptie.";
 
-            var admin = Guy(pm, adminSlot);
-            var scriptie = Guy(pm, scriptieSlot);
-            if (admin != null) panel.Items.Add(panel.CreatePlayerInfoItem(GuyRole.Admin, PlayerColors.GuyName(admin), "Admin: the agent who knows all the hackers."));
-            if (scriptie != null) panel.Items.Add(panel.CreatePlayerInfoItem(GuyRole.Scriptie, PlayerColors.GuyName(scriptie), "Scriptie: the hacker the other hackers can't see."));
+            var prefab = panel.PlayerInfoPanelPrefab;
+            var icon = Icons.AdminOrScriptie(prefab != null ? prefab.AdminSprite : null, prefab != null ? prefab.ScriptieSprite : null);
+            int n = pm.GuysList.Count, first = pm.GameSession.FirstPlayer;
+            var both = new[] { Guy(pm, adminSlot), Guy(pm, scriptieSlot) }
+                .Where(g => g != null)
+                .OrderBy(g => n > 0 ? ((g.Slot - first) % n + n) % n : g.Slot); // ordre des numeros "1 - Nom"
+            foreach (var g in both)
+            {
+                var item = panel.CreatePlayerInfoItem(GuyRole.Admin, PlayerColors.GuyName(g), "Admin or Scriptie: one of these two players is the Admin, the other is the Scriptie.");
+                if (icon != null) item.imgIcon.sprite = icon;
+                item.txtRole.text = "Admin or Scriptie";
+                panel.Items.Add(item);
+            }
             if (pm.ui.txtHackersInSystem != null) pm.ui.txtHackersInSystem.transform.SetAsLastSibling();
             Plugin.Log.LogInfo("Payload: you are the Payload.");
         }

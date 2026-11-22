@@ -616,8 +616,8 @@ namespace MindnightModsLauncher
             {
                 try
                 {
-                    // MODS ENABLED coche les mods coches par defaut (pas un mode de jeu comme Payload) et decoche tout
-                    foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, target && (KnownMods.Find(m.Id) ?? m).DefaultOn);
+                    // MODS ENABLED coche ou decoche tous les mods
+                    foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, target);
                     if (target)
                     {
                         Updater.ClearUninstalled();

@@ -58,10 +58,10 @@ Click the **QoL** icon in the main menu, or press **Escape** in game, to open th
 
 ## Payload
 
-A game mode for custom lobbies: **MAINFRAME with one more role, the Payload**. The Payload is an agent who knows two names: the Admin and the Scriptie. The game server doesn't know this role, so the mods hand it out themselves through the chat. **Every player needs the Payload mod** (tick it in the launcher, it is off by default).
+A game mode for custom lobbies of 7 players or more: **MAINFRAME with one more role, the Payload**. The Payload is an agent who knows two names: one is the Admin, the other is the Scriptie, but not which is which. The game server doesn't know this role, so the mods hand it out themselves through the chat. **Every player needs the Payload mod** (tick it in the launcher, it is off by default).
 
 - The host picks **Payload** in GAME MODE (the server sees a normal MAINFRAME game; the host's mod tells the other mods in the lobby chat).
-- When the game starts, every mod posts a short coded `[PAYLOAD] ...` message. The Admin's mod picks a regular agent as the Payload; the Payload then sees their role, the Admin and the Scriptie at the top left, with the game's icons.
+- When the game starts, every mod posts a short coded `[PAYLOAD] ...` message. The Admin's mod picks a regular agent as the Payload; the Payload then sees their role at the top left, and the two players as "Admin or Scriptie".
 - Player 1 confirms in the chat that the Payload mode is ready. If something went wrong, anyone can type `!payload` (or `/payload`) to hand the role out again. Once it worked, the command does nothing, so nobody can disrupt the game.
 - At the end of the game, every mod shows who the Payload was.
 
