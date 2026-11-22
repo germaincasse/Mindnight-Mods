@@ -158,6 +158,12 @@ namespace QualityOfLife
             // La liste doit garder la largeur du chat (et non s'elargir a la ligne la plus longue).
             var listFitter = content.GetComponent<ContentSizeFitter>();
             if (listFitter != null) listFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            // Le jeu laisse une largeur figee sur la liste : on la recolle aux bords de la zone visible.
+            content.anchorMin = new Vector2(0f, content.anchorMin.y);
+            content.anchorMax = new Vector2(1f, content.anchorMax.y);
+            content.sizeDelta = new Vector2(0f, content.sizeDelta.y);
+            content.anchoredPosition = new Vector2(0f, content.anchoredPosition.y);
+            Plugin.Log.LogInfo($"Chat list: padding {vlg.padding.left}/{vlg.padding.right}, width {content.rect.width:0}");
             foreach (Transform ch in content) FitLineWidth(ch as RectTransform);
         }
 

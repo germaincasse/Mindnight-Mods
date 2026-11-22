@@ -33,10 +33,12 @@ namespace MindnightModsLauncher
             public Color StateColor;
             public string Note;
             public Color NoteColor;
+            public bool Enabled = true;
         }
 
         private readonly List<Widget> widgets = new List<Widget>();
         private readonly List<ModRow> modRows = new List<ModRow>();
+        private readonly List<Widget> rowWidgets = new List<Widget>();
         private float scale = 1f;
         private Bitmap background;
         private Widget pressed;
@@ -53,17 +55,33 @@ namespace MindnightModsLauncher
         {
             Text = "MINDNIGHT Mods Launcher";
             FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual; // centree a la main dans OnLoad
             BackColor = Pixel.Bg;
             DoubleBuffered = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             using (var g = CreateGraphics()) scale = Math.Max(1f, g.DpiX / 96f);
+            // Toujours entierement visible, meme sur un petit ecran avec une forte mise a l'echelle.
+            var area = TargetScreen().WorkingArea;
+            scale = Math.Min(scale, Math.Min(area.Width * 0.92f / W, area.Height * 0.92f / H));
             ClientSize = new Size((int)(W * scale), (int)(H * scale));
 
             BuildWidgets();
             Shown += (s, e) => RunStartup();
+        }
+
+        /// <summary>Ecran ou se trouve la souris (celui que le joueur regarde), sinon l'ecran principal.</summary>
+        private static Screen TargetScreen()
+        {
+            try { return Screen.FromPoint(Cursor.Position); } catch { return Screen.PrimaryScreen; }
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            var area = TargetScreen().WorkingArea;
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
         }
 
         // ------------------------------------------------------------------ widgets
@@ -226,9 +244,7 @@ namespace MindnightModsLauncher
             float y = 214;
             foreach (var row in modRows)
             {
-                Pixel.DrawText(g, row.Entry.Name, 30, Pixel.Text, 580, y);
-                var ns = Pixel.Measure(g, row.Entry.Name + " ", 30);
-                Pixel.DrawText(g, "by " + row.Entry.Author, 20, Pixel.TextGray, 580 + ns.Width, y + 8);
+                // case a cocher + nom : dessines par le widget de la ligne (survol, clic)
                 Pixel.DrawText(g, "Installed: " + (row.Installed != null ? "v" + row.Installed : "no"), 18, Pixel.TextGray, 580, y + 34);
                 Pixel.DrawText(g, "Latest: " + (row.Latest != null ? "v" + row.Latest : "?"), 18, Pixel.TextGray, 760, y + 34);
                 Pixel.DrawText(g, row.State, 20, row.StateColor, 580, y + 54);
@@ -361,6 +377,9 @@ namespace MindnightModsLauncher
                 return;
             }
             modsEnabled = Updater.ModsEnabled(gameDir) || !Updater.BepInExInstalled(gameDir);
+            if (!Updater.IsGameRunning())
+                foreach (var m in KnownMods.All)
+                    try { Updater.ApplyModChoice(gameDir, m, Updater.ModWanted(m)); } catch { }
             RefreshModRows();
 
             SetStatus("Checking for updates...", Pixel.TextGray);
@@ -405,8 +424,13 @@ namespace MindnightModsLauncher
             foreach (var m in list)
             {
                 string inst = gameDir != null ? Updater.InstalledModVersion(gameDir, m) : null;
-                var row = new ModRow { Entry = m, Installed = inst, Latest = manifest != null ? m.Version : null, Note = m.Description, NoteColor = Pixel.TextDim };
-                if (manifest == null)
+                var row = new ModRow { Entry = m, Installed = inst, Latest = manifest != null ? m.Version : null, Note = m.Description, NoteColor = Pixel.TextDim, Enabled = Updater.ModWanted(m) };
+                if (!row.Enabled)
+                {
+                    row.State = "Disabled: won't be loaded";
+                    row.StateColor = Pixel.TextGray;
+                }
+                else if (manifest == null)
                 {
                     row.State = inst != null ? "Can't check for updates right now" : "Not installed (needs an internet connection)";
                     row.StateColor = inst != null ? Pixel.TextGray : Pixel.Warn;
@@ -433,8 +457,70 @@ namespace MindnightModsLauncher
             {
                 modRows.Clear();
                 modRows.AddRange(rows);
+                BuildRowWidgets();
                 Invalidate();
             }));
+        }
+
+        /// <summary>Une case a cocher par mod (liste de mods a la carte, meme s'il n'y en a qu'un pour l'instant).</summary>
+        private void BuildRowWidgets()
+        {
+            foreach (var w in rowWidgets) widgets.Remove(w);
+            rowWidgets.Clear();
+            float y = 214;
+            foreach (var r in modRows)
+            {
+                var row = r;
+                var w = new Widget
+                {
+                    Rect = new RectangleF(576, y, 330, 34),
+                    Click = () => ToggleMod(row.Entry),
+                    Enabled = () => !busy && gameDir != null,
+                    Draw = (g, wd) =>
+                    {
+                        var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
+                        Pixel.Pattern(g, row.Enabled ? Pixel.CheckOn : Pixel.CheckOff, pal, wd.Rect.X + 4, wd.Rect.Y + 9, 2);
+                        Color nameColor = wd.Hover ? Color.White : (row.Enabled ? Pixel.Text : Pixel.TextGray);
+                        Pixel.DrawText(g, row.Entry.Name, 30, nameColor, wd.Rect.X + 34, wd.Rect.Y);
+                        var ns = Pixel.Measure(g, row.Entry.Name + " ", 30);
+                        Pixel.DrawText(g, "by " + row.Entry.Author, 20, Pixel.TextGray, wd.Rect.X + 34 + ns.Width, wd.Rect.Y + 8);
+                    },
+                };
+                rowWidgets.Add(w);
+                widgets.Add(w);
+                y += 104;
+            }
+        }
+
+        private void ToggleMod(ModEntry mod)
+        {
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("Close MINDNIGHT to change the mods.", Pixel.Warn);
+                return;
+            }
+            busy = true;
+            Invalidate();
+            bool target = !Updater.ModWanted(mod);
+            Task.Run(() =>
+            {
+                try
+                {
+                    Updater.ApplyModChoice(gameDir, mod, target);
+                    if (target && modsEnabled && manifest != null) EnsureMods();
+                    else RefreshModRows();
+                    SetStatus(target ? mod.Name + " enabled." : mod.Name + " disabled: it won't be loaded.", target ? Pixel.Agent : Pixel.Warn);
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
+                }
+                finally
+                {
+                    busy = false;
+                    BeginInvoke(new Action(Invalidate));
+                }
+            });
         }
 
         /// <summary>Installe BepInEx si besoin puis met chaque mod a jour (empreinte differente du manifeste).</summary>
@@ -455,7 +541,7 @@ namespace MindnightModsLauncher
             var updatedFrom = new Dictionary<string, string>();
             foreach (var m in manifest.Mods)
             {
-                if (Updater.ModUpToDate(gameDir, m)) continue;
+                if (!Updater.ModWanted(m) || Updater.ModUpToDate(gameDir, m)) continue;
                 updatedFrom[m.Id] = Updater.InstalledModVersion(gameDir, m);
                 Updater.InstallMod(gameDir, manifest, m, OnProgress);
                 updated++;

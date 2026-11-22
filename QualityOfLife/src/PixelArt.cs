@@ -262,37 +262,84 @@ namespace QualityOfLife
             return Build("icon_folder", FolderRows, pal);
         }
 
-        // Icone du mod : un coeur (la "vie") avec une croix de soin, et une etincelle (la "qualite").
-        private static readonly string[] QolRows =
+        // Icone du mod : "QoL" en lettres blanches avec le decalage rouge / cyan du logo MINDNIGHT,
+        // et un contour sombre pour rester lisible sur les boutons clairs comme sur fond noir.
+        private static readonly string[] QolGlyph =
         {
-            "................",
-            "................",
-            "...kkk...kkk..y.",
-            "..krrrk.krrrkyyy",
-            ".krhhrrrrrrrrky.",
-            ".krhrrrwrrrrrk..",
-            ".krrrrrwrrrrrk..",
-            ".krrrwwwwwrrrk..",
-            "..krrrrwrrrrk...",
-            "...krrrwrrrk....",
-            "....krrrrrk.....",
-            ".....krrrk......",
-            "......krk.......",
-            ".......k........",
-            "................",
-            "................",
+            ".###.......#...",
+            "#...#......#...",
+            "#...#..##..#...",
+            "#...#.#..#.#...",
+            "#.#.#.#..#.#...",
+            "#..#..#..#.#...",
+            ".##.#..##..####",
         };
 
         public static readonly Dictionary<char, Color32> QolPalette = new Dictionary<char, Color32>
         {
-            ['k'] = new Color32(46, 46, 46, 255),
-            ['r'] = new Color32(237, 28, 37, 255),
-            ['h'] = new Color32(255, 138, 138, 255),
             ['w'] = new Color32(255, 255, 255, 255),
-            ['y'] = new Color32(255, 214, 35, 255),
+            ['r'] = new Color32(237, 28, 37, 255),
+            ['c'] = new Color32(0, 200, 235, 255),
+            ['k'] = new Color32(24, 24, 24, 255),
         };
 
-        public static Sprite QolIcon() => Build("icon_qol", QolRows, QolPalette);
+        /// <summary>Taille de l'icone en texels (34 x 18) : l'afficher a un multiple entier pour garder des pixels nets.</summary>
+        public static readonly Vector2 QolIconSize = new Vector2(34f, 18f);
+
+        public static Sprite QolIcon()
+        {
+            const int s = 2, pad = 2;
+            int gw = QolGlyph[0].Length, gh = QolGlyph.Length;
+            int w = gw * s + pad * 2, h = gh * s + pad * 2;
+            bool Letter(int x, int y)
+            {
+                x -= pad;
+                y -= pad;
+                if (x < 0 || y < 0 || x >= gw * s || y >= gh * s) return false;
+                return QolGlyph[y / s][x / s] == '#';
+            }
+            // Exterieur des lettres (remplissage depuis les bords) : le decalage de couleur ne s'applique que la,
+            // l'interieur des boucles reste sombre pour que les lettres restent lisibles.
+            var outside = new bool[h, w];
+            var stack = new Stack<Vector2Int>();
+            for (int x = 0; x < w; x++) { stack.Push(new Vector2Int(x, 0)); stack.Push(new Vector2Int(x, h - 1)); }
+            for (int y = 0; y < h; y++) { stack.Push(new Vector2Int(0, y)); stack.Push(new Vector2Int(w - 1, y)); }
+            while (stack.Count > 0)
+            {
+                var p = stack.Pop();
+                if (p.x < 0 || p.y < 0 || p.x >= w || p.y >= h || outside[p.y, p.x] || Letter(p.x, p.y)) continue;
+                outside[p.y, p.x] = true;
+                stack.Push(new Vector2Int(p.x + 1, p.y));
+                stack.Push(new Vector2Int(p.x - 1, p.y));
+                stack.Push(new Vector2Int(p.x, p.y + 1));
+                stack.Push(new Vector2Int(p.x, p.y - 1));
+            }
+            var grid = new char[h, w];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    grid[y, x] = Letter(x, y) ? 'w' : !outside[y, x] ? 'k' : Letter(x + 1, y) ? 'r' : Letter(x - 1, y) ? 'c' : '.';
+            var rows = new string[h];
+            for (int y = 0; y < h; y++)
+            {
+                var line = new char[w];
+                for (int x = 0; x < w; x++)
+                {
+                    char c = grid[y, x];
+                    if (c == '.')
+                    {
+                        for (int dy = -1; dy <= 1 && c == '.'; dy++)
+                            for (int dx = -1; dx <= 1 && c == '.'; dx++)
+                            {
+                                int nx = x + dx, ny = y + dy;
+                                if (nx >= 0 && ny >= 0 && nx < w && ny < h && grid[ny, nx] != '.') c = 'k';
+                            }
+                    }
+                    line[x] = c;
+                }
+                rows[y] = new string(line);
+            }
+            return Build("icon_qol_glitch", rows, QolPalette);
+        }
 
         // Marteau de secours si le sprite "emoji_hammer" du jeu est introuvable.
         private static readonly string[] HammerRows =

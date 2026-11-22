@@ -15,7 +15,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "QualityOfLife";
         public const string Author = "Plimpton";
-        public const string Version = "0.3.0";
+        public const string Version = "0.4.0";
         public const string KofiUrl = "https://ko-fi.com/germaincasse";
         public const string RepoUrl = "https://github.com/germaincasse/Mindnight-Mods";
     }
@@ -94,10 +94,6 @@ namespace QualityOfLife
             {
                 loggedUpdate = true;
                 Log.LogInfo("Update loop running.");
-            }
-            if (Input.GetKeyDown(Settings.PanelKey.Value) && !InputGuard.Typing)
-            {
-                Features.Safe("settings panel", SettingsPanel.Toggle);
             }
 
             // Capture a la demande par fichier (outils de test : pas besoin de donner le focus au jeu).

@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using Mindnight;
+using Mindnight.Data;
 using Mindnight.Packets.Clientbound;
 using Steamworks;
 using UnityEngine;
@@ -15,8 +16,9 @@ namespace QualityOfLife
 {
     /// <summary>
     /// Drapeau du pays de chaque joueur, lu sur son profil Steam public (le petit drapeau a cote de sa localisation).
-    /// Lobby : a gauche de l'avatar et du pseudo. En partie : a droite du nom. Les SteamID viennent du lobby
-    /// (associes aux pseudos), de Steam pour soi-meme, et de la fin de partie pour les parties rapides.
+    /// Lobby : a gauche de l'avatar et du pseudo. En partie : a droite du nom, seulement si les noms affiches sont
+    /// de vrais pseudos (partie custom). Pseudos anonymes (partie rapide, noms d'animaux...) : pas de drapeau, il
+    /// trahirait l'identite. "Shuffled nicknames" : le drapeau suit le pseudo affiche, pas la personne derriere.
     /// </summary>
     internal static class CountryFlags
     {
@@ -35,6 +37,40 @@ namespace QualityOfLife
         private static readonly Dictionary<string, string> steamIdByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<int, string> steamIdBySlot = new Dictionary<int, string>();
         private static readonly Dictionary<int, Image> gameFlags = new Dictionary<int, Image>();
+        private static readonly Dictionary<int, string> fakeCountryBySlot = new Dictionary<int, string>();
+
+        private enum InGameMode { Hidden, BySlot, ByDisplayedName }
+        private static InGameMode mode = InGameMode.Hidden;
+
+        /// <summary>Type de la derniere partie trouvee (le jeu ne le garde pas dans GameSession).</summary>
+        public static MatchType LastMatchType = MatchType.Custom;
+
+        private static InGameMode ModeFor(PlayManager pm)
+        {
+            if (LastMatchType != MatchType.Custom) return InGameMode.Hidden; // partie rapide / classee : pseudos anonymes
+            var options = pm.GameSession != null ? pm.GameSession.Options : null;
+            if (options == null) return InGameMode.Hidden;
+            switch (options.NamingConvention)
+            {
+                case NamingConvention.RealUsernames: return InGameMode.BySlot;
+                case NamingConvention.NicknamesShuffled: return InGameMode.ByDisplayedName;
+                default: return InGameMode.Hidden;
+            }
+        }
+
+        /// <summary>Codes pays disponibles (pour donner des drapeaux aleatoires aux bots du bac a sable).</summary>
+        public static List<string> Codes()
+        {
+            if (atlas == null) LoadAtlas();
+            return new List<string>(cells.Keys);
+        }
+
+        /// <summary>Pays impose pour un siege (bots du bac a sable, sans compte Steam).</summary>
+        public static void SetFakeCountry(int slot, string cc)
+        {
+            fakeCountryBySlot[slot] = cc;
+            Refresh();
+        }
         private static readonly List<KeyValuePair<Image, string>> lobbyFlags = new List<KeyValuePair<Image, string>>();
 
         private static readonly AccessTools.FieldRef<LobbyUserPanel, Image> AvatarRef = AccessTools.FieldRefAccess<LobbyUserPanel, Image>("imgAvatar");
@@ -68,7 +104,7 @@ namespace QualityOfLife
                 ImageConversion.LoadImage(atlas, data);
                 atlas.filterMode = FilterMode.Point;
                 string[] codes = new StreamReader(txt).ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                const int w = 24, h = 18, cols = 16;
+                const int w = 26, h = 20, cols = 16;
                 for (int i = 0; i < codes.Length; i++)
                 {
                     int x = (i % cols) * w;
@@ -168,7 +204,7 @@ namespace QualityOfLife
                 le.preferredWidth = 34;
                 le.minWidth = 34;
                 img = UIKit.Image(wrap, "Flag", null, Color.white);
-                img.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30f, 22f));
+                img.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26f, 20f));
             }
             else img = slot.GetComponentInChildren<Image>(true);
 
@@ -183,9 +219,17 @@ namespace QualityOfLife
         {
             gameFlags.Clear();
             steamIdBySlot.Clear();
+            fakeCountryBySlot.Clear();
+            mode = ModeFor(pm);
+            if (mode == InGameMode.Hidden)
+            {
+                Plugin.Log.LogInfo("Flags: anonymous names in this game, no flags in game.");
+                return;
+            }
             foreach (var g in pm.GuysList)
             {
-                if (g.IsLocal)
+                // Shuffled : le pseudo affiche appartient a quelqu'un d'autre, on prend le drapeau de ce pseudo.
+                if (g.IsLocal && mode == InGameMode.BySlot)
                 {
                     try { steamIdBySlot[g.Slot] = SteamUser.GetSteamID().m_SteamID.ToString(); } catch { }
                 }
@@ -193,7 +237,7 @@ namespace QualityOfLife
 
                 if (g.txtUsername == null) continue;
                 var img = UIKit.Image(g.txtUsername.transform, "QolFlag", null, Color.white);
-                img.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(24f, 18f));
+                img.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26f, 20f));
                 img.gameObject.SetActive(false);
                 gameFlags[g.Slot] = img;
             }
@@ -205,7 +249,7 @@ namespace QualityOfLife
         /// <summary>Fin de partie : le jeu donne enfin les SteamID de tout le monde (utile en partie rapide).</summary>
         public static void OnGameEnd(GameEndPacket packet)
         {
-            if (packet?.PlayerIdentities == null) return;
+            if (packet?.PlayerIdentities == null || mode != InGameMode.BySlot) return;
             foreach (var id in packet.PlayerIdentities)
                 if (!string.IsNullOrEmpty(id.Steamid)) steamIdBySlot[id.Slot] = id.Steamid;
             Refresh();
@@ -222,7 +266,8 @@ namespace QualityOfLife
                 var img = kv.Value;
                 if (img == null) continue;
                 steamIdBySlot.TryGetValue(kv.Key, out var id);
-                Apply(img, id);
+                if (fakeCountryBySlot.TryGetValue(kv.Key, out var fake)) ApplyCountry(img, fake);
+                else Apply(img, id);
                 if (!img.gameObject.activeSelf) continue;
                 var guy = Game.PM.GuyArray[kv.Key];
                 if (guy == null) continue;
@@ -231,13 +276,24 @@ namespace QualityOfLife
             }
         }
 
-        private static void Apply(Image img, string steamId)
+        private static void Apply(Image img, string steamId) => ApplyCountry(img, CountryOf(steamId));
+
+        private static void ApplyCountry(Image img, string cc)
         {
-            var sprite = Flag(CountryOf(steamId));
+            var sprite = Flag(cc);
             bool show = Settings.CountryFlags.Value && sprite != null;
             if (show) img.sprite = sprite;
             var target = img.transform.parent != null && img.transform.parent.name == "QolFlag" ? img.transform.parent.gameObject : img.gameObject;
             if (target.activeSelf != show) target.SetActive(show);
+        }
+    }
+
+    [HarmonyPatch(typeof(GameSession), nameof(GameSession.Load))]
+    internal static class Patch_GameSessionLoad
+    {
+        private static void Prefix(GameFoundPacket gameFoundPacket)
+        {
+            if (gameFoundPacket != null) CountryFlags.LastMatchType = gameFoundPacket.MatchType;
         }
     }
 

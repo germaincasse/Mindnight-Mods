@@ -217,6 +217,29 @@ namespace MindnightModsLauncher
         public static string ModPath(string gameDir, ModEntry mod) =>
             Path.Combine(gameDir, "BepInEx", "plugins", string.IsNullOrEmpty(mod.Folder) ? mod.Id : mod.Folder, mod.File);
 
+        /// <summary>Mod decoche dans le launcher : sa DLL est renommee en .disabled (BepInEx ne charge que les .dll).</summary>
+        public static string DisabledPath(string gameDir, ModEntry mod) => ModPath(gameDir, mod) + ".disabled";
+
+        public static bool ModWanted(ModEntry mod) => LauncherSettings.Get("ModOff." + mod.Id) != "1";
+
+        /// <summary>Retient le choix du joueur et met la DLL en place, ou de cote.</summary>
+        public static void ApplyModChoice(string gameDir, ModEntry mod, bool on)
+        {
+            LauncherSettings.Set("ModOff." + mod.Id, on ? "0" : "1");
+            string dll = ModPath(gameDir, mod), off = DisabledPath(gameDir, mod);
+            if (on)
+            {
+                if (!File.Exists(off)) return;
+                if (File.Exists(dll)) File.Delete(off);
+                else File.Move(off, dll);
+            }
+            else if (File.Exists(dll))
+            {
+                if (File.Exists(off)) File.Delete(off);
+                File.Move(dll, off);
+            }
+        }
+
         public static bool ModUpToDate(string gameDir, ModEntry mod)
         {
             string p = ModPath(gameDir, mod);
@@ -251,6 +274,7 @@ namespace MindnightModsLauncher
         public static string InstalledModVersion(string gameDir, ModEntry mod)
         {
             string p = ModPath(gameDir, mod);
+            if (!File.Exists(p)) p = DisabledPath(gameDir, mod);
             if (!File.Exists(p)) return null;
             try
             {

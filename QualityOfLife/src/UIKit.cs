@@ -167,6 +167,48 @@ namespace QualityOfLife
             return field;
         }
 
+        /// <summary>Slider facon reglages du jeu : rail clair (sprite "slider-bg"), remplissage et poignee sombres.</summary>
+        public static Slider Slider(Transform parent, string name, float min, float max, float value, bool whole, Action<float> onChange)
+        {
+            var root = Rect(name, parent);
+            var rail = Theme.GameSprite("slider-bg");
+            var bg = Image(root, "Background", rail, rail != null ? Color.white : Theme.Hex("#BDBDBD"));
+            bg.rectTransform.anchorMin = new Vector2(0f, 0.25f);
+            bg.rectTransform.anchorMax = new Vector2(1f, 0.75f);
+            bg.rectTransform.offsetMin = Vector2.zero;
+            bg.rectTransform.offsetMax = Vector2.zero;
+            if (rail != null) bg.type = UnityEngine.UI.Image.Type.Sliced;
+
+            var fillArea = Rect("Fill Area", root);
+            fillArea.anchorMin = new Vector2(0f, 0.25f);
+            fillArea.anchorMax = new Vector2(1f, 0.75f);
+            fillArea.offsetMin = new Vector2(3f, 3f);
+            fillArea.offsetMax = new Vector2(-3f, -3f);
+            var fill = Image(fillArea, "Fill", Theme.GameSprite("whitepixel"), Theme.Hex("#3DD13D"));
+            fill.rectTransform.sizeDelta = Vector2.zero;
+
+            var handleArea = Rect("Handle Slide Area", root).Stretch(7, 0, 7, 0);
+            var handle = Image(handleArea, "Handle", Theme.GameSprite("whitepixel"), Theme.Hex("#323232"), true);
+            handle.rectTransform.sizeDelta = new Vector2(14f, 0f);
+
+            var s = root.gameObject.AddComponent<Slider>();
+            s.fillRect = fill.rectTransform;
+            s.handleRect = handle.rectTransform;
+            s.targetGraphic = handle;
+            s.direction = UnityEngine.UI.Slider.Direction.LeftToRight;
+            s.minValue = min;
+            s.maxValue = max;
+            s.wholeNumbers = whole;
+            s.value = value;
+            s.navigation = new Navigation { mode = Navigation.Mode.None };
+            var cb = ColorBlock.defaultColorBlock;
+            cb.highlightedColor = new Color(1.4f, 1.4f, 1.4f, 1f);
+            cb.colorMultiplier = 1.5f;
+            s.colors = cb;
+            if (onChange != null) s.onValueChanged.AddListener(v => onChange(v));
+            return s;
+        }
+
         public static void Tooltip(GameObject go, string text)
         {
             if (go.GetComponent<Graphic>() == null) return;

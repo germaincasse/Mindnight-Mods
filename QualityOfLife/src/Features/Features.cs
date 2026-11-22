@@ -18,7 +18,7 @@ namespace QualityOfLife
             Safe("chat resize", () => ChatResize.Attach(pm));
             Safe("nodes", NodePips.Refresh);
             Safe("timer", () => GameTimer.Attach(pm));
-            Safe("pause menu", () => MenuButtons.InjectPauseMenu(pm));
+            Safe("pause menu button", () => MenuButtons.InjectPauseMenu(pm)); // utile si MOD PAUSE MENU est desactive
         }
 
         public static void OnGameEnd()
@@ -59,6 +59,7 @@ namespace QualityOfLife
         {
             Safe("timer tick", GameTimer.Tick, once: true);
             Safe("esc", InputGuard.HandleEscape, once: true);
+            Safe("pause menu", PauseMenu.Tick, once: true);
             Safe("sandbox", Sandbox.Tick, once: true);
             Safe("sandbox buttons", SandboxButtons.Tick, once: true);
             Safe("badge", ModBadge.Tick, once: true);

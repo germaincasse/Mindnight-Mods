@@ -18,7 +18,10 @@ namespace QualityOfLife
         public void OnPointerExit(PointerEventData e) => OnExit?.Invoke();
     }
 
-    /// <summary>Panneau de parametres du mod (menu principal, menu pause en jeu, ou touche F8), par categories.</summary>
+    /// <summary>
+    /// Panneau de parametres du mod, par categories. Menu principal (icone) et, en jeu, menu Echap : il remplace
+    /// alors le menu du jeu et affiche ses reglages de son en plus petit, avec REPRENDRE / QUITTER LA PARTIE.
+    /// </summary>
     internal static class SettingsPanel
     {
         private const float Width = 600f;
@@ -33,6 +36,10 @@ namespace QualityOfLife
         private static readonly List<FeatureToggle> rowToggles = new List<FeatureToggle>();
         private static readonly List<Image> rowChecks = new List<Image>();
         private static readonly List<Text> rowValues = new List<Text>();
+        private static readonly List<Slider> rowSliders = new List<Slider>();
+        private static RectTransform gameBox;
+        private static readonly List<KeyValuePair<Slider, Func<float>>> soundSliders = new List<KeyValuePair<Slider, Func<float>>>();
+        private static bool soundChanged;
         private static readonly Dictionary<string, RectTransform> pages = new Dictionary<string, RectTransform>();
         private static readonly Dictionary<string, Image> tabBgs = new Dictionary<string, Image>();
         private static readonly Dictionary<string, Text> tabLabels = new Dictionary<string, Text>();
@@ -53,6 +60,11 @@ namespace QualityOfLife
             ShowTab(currentTab);
             exportButton.gameObject.SetActive(Store.Current != null);
             sandboxButton.gameObject.SetActive(Sandbox.CanStart);
+            bool inGame = PlayManager.Instance != null;
+            gameBox.gameObject.SetActive(inGame);
+            if (inGame && SoundSettings.Instance != null)
+                foreach (var kv in soundSliders) kv.Key.SetValueWithoutNotify(kv.Value());
+            soundChanged = false;
             hint.text = DefaultHint;
             blocker.gameObject.SetActive(true);
             blocker.SetAsLastSibling();
@@ -60,7 +72,10 @@ namespace QualityOfLife
 
         public static void Close()
         {
-            if (blocker != null) blocker.gameObject.SetActive(false);
+            if (blocker == null || !blocker.gameObject.activeSelf) return;
+            blocker.gameObject.SetActive(false);
+            if (soundChanged && SoundSettings.Instance != null) SoundSettings.Instance.SaveSoundSettings();
+            soundChanged = false;
         }
 
         public static void RefreshChecks()
@@ -69,7 +84,8 @@ namespace QualityOfLife
             {
                 var t = rowToggles[i];
                 if (t.Entry != null && rowChecks[i] != null) rowChecks[i].sprite = PixelArt.Checkbox(t.Entry.Value);
-                if (t.Choice != null && rowValues[i] != null) rowValues[i].text = "< " + t.Choice.Value + t.Suffix + " >";
+                if (t.Choice != null && rowValues[i] != null) rowValues[i].text = t.IsSlider ? t.Choice.Value + t.Suffix : "< " + t.Choice.Value + t.Suffix + " >";
+                if (t.Choice != null && rowSliders[i] != null) rowSliders[i].SetValueWithoutNotify((t.Choice.Value - t.Min) / (float)Mathf.Max(1, t.Step));
             }
         }
 
@@ -139,6 +155,7 @@ namespace QualityOfLife
             rowToggles.Clear();
             rowChecks.Clear();
             rowValues.Clear();
+            rowSliders.Clear();
             pages.Clear();
             foreach (var cat in Settings.Categories)
             {
@@ -176,9 +193,76 @@ namespace QualityOfLife
             sbHover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
 
             AddKofi(panel);
-            AddText(panel, Settings.PanelKey.Value + " opens this panel anywhere", 16, Theme.TextDim, 24).alignment = TextAnchor.LowerCenter;
+            BuildGameBox(panel);
 
             blocker.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Encart en jeu, colle a droite du panneau : les 4 reglages de son du menu du jeu (en plus petit),
+        /// REPRENDRE et QUITTER LA PARTIE (qui passe par la confirmation du jeu).
+        /// </summary>
+        private static void BuildGameBox(RectTransform panel)
+        {
+            var boxImg = UIKit.Image(panel, "GameBox", PixelArt.PanelFrame(), Color.white, true);
+            gameBox = boxImg.rectTransform;
+            gameBox.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            gameBox.Place(new Vector2(1f, 1f), new Vector2(0f, 1f), new Vector2(14f, 0f), new Vector2(270f, 0f));
+            var vl = gameBox.gameObject.AddComponent<VerticalLayoutGroup>();
+            vl.padding = new RectOffset(18, 18, 14, 18);
+            vl.spacing = 4;
+            vl.childControlWidth = true;
+            vl.childControlHeight = true;
+            vl.childForceExpandWidth = true;
+            vl.childForceExpandHeight = false;
+            gameBox.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            AddText(gameBox, "SOUND", 28, Theme.White, 34);
+            soundSliders.Clear();
+            AddSound("MASTER", () => SoundSettings.Instance.GetMasterVol(), v => SoundSettings.Instance.SetMasterVol(v));
+            AddSound("FX", () => SoundSettings.Instance.GetFXVol(), v => SoundSettings.Instance.SetFXVol(v));
+            AddSound("MUSIC", () => SoundSettings.Instance.GetMusicVol(), v => SoundSettings.Instance.SetMusicVol(v));
+            AddSound("VOICE", () => SoundSettings.Instance.GetVoiceVol(), v => SoundSettings.Instance.SetVoiceVol(v));
+
+            var spacer = UIKit.Rect("Space", gameBox);
+            spacer.gameObject.AddComponent<LayoutElement>().preferredHeight = 10;
+
+            var resume = UIKit.GameButton(gameBox, "Resume", "RESUME", 24, Close);
+            resume.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
+            var leave = UIKit.GameButton(gameBox, "Leave", "LEAVE GAME", 24, LeaveGame);
+            leave.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
+            gameBox.gameObject.SetActive(false);
+        }
+
+        private static void AddSound(string label, Func<float> get, Action<float> set)
+        {
+            var row = UIKit.Rect("Sound_" + label, gameBox);
+            row.gameObject.AddComponent<LayoutElement>().preferredHeight = 30;
+            var txt = UIKit.Text(row, "Label", label, 20, Theme.TextGray, TextAnchor.MiddleLeft);
+            txt.rectTransform.Stretch(0, 0, 0, 0);
+            var slider = UIKit.Slider(row, "Slider", 0f, 1f, 1f, false, v =>
+            {
+                if (SoundSettings.Instance == null) return;
+                set(v);
+                soundChanged = true;
+            });
+            var srt = (RectTransform)slider.transform;
+            srt.anchorMin = new Vector2(0f, 0f);
+            srt.anchorMax = new Vector2(1f, 1f);
+            srt.offsetMin = new Vector2(82f, 4f);
+            srt.offsetMax = new Vector2(0f, -4f);
+            soundSliders.Add(new KeyValuePair<Slider, Func<float>>(slider, () => SoundSettings.Instance != null ? get() : 1f));
+        }
+
+        /// <summary>QUITTER LA PARTIE : meme confirmation que le menu du jeu.</summary>
+        private static void LeaveGame()
+        {
+            Close();
+            var pm = PlayManager.Instance;
+            if (pm == null) return;
+            var screen = pm.ui.settingsScreen;
+            if (screen != null) screen.BackToMenu();
+            else pm.BackToMainMenu();
         }
 
         /// <summary>Petite tasse Ko-fi avec "buy me a coffee!" en dessous.</summary>
@@ -211,9 +295,45 @@ namespace QualityOfLife
             return t;
         }
 
+        /// <summary>Ligne d'option avec un vrai slider (ex. taille du texte du chat).</summary>
+        private static void AddSliderRow(RectTransform parent, FeatureToggle t)
+        {
+            var row = UIKit.Image(parent, "Row_" + t.Key, Theme.GameSprite("whitepixel"), new Color(1, 1, 1, 0f), true);
+            row.gameObject.AddComponent<LayoutElement>().preferredHeight = RowHeight;
+            var label = UIKit.Text(row.transform, "Label", t.Label.Trim(), 28, Theme.White, TextAnchor.MiddleLeft);
+            label.rectTransform.Stretch(6, 0, 0, 0);
+            var value = UIKit.Text(row.transform, "Value", "", 26, Theme.Hex("#3DD13D"), TextAnchor.MiddleRight);
+            value.rectTransform.Stretch(0, 0, 8, 0);
+            int steps = Mathf.Max(1, (t.Max - t.Min) / Mathf.Max(1, t.Step));
+            var slider = UIKit.Slider(row.transform, "Slider", 0, steps, (t.Choice.Value - t.Min) / (float)Mathf.Max(1, t.Step), true, v =>
+            {
+                int val = t.Min + Mathf.RoundToInt(v) * t.Step;
+                if (t.Choice.Value != val) t.Choice.Value = val;
+                value.text = val + t.Suffix;
+            });
+            var srt = (RectTransform)slider.transform;
+            srt.anchorMin = new Vector2(1f, 0f);
+            srt.anchorMax = new Vector2(1f, 1f);
+            srt.pivot = new Vector2(1f, 0.5f);
+            srt.sizeDelta = new Vector2(190f, -14f);
+            srt.anchoredPosition = new Vector2(-86f, 0f);
+            var hover = row.gameObject.AddComponent<QolHover>();
+            hover.OnEnter = () => { if (hint != null) hint.text = t.Hint; };
+            hover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
+            rowToggles.Add(t);
+            rowChecks.Add(null);
+            rowValues.Add(value);
+            rowSliders.Add(slider);
+        }
+
         /// <summary>Ligne d'option : case a cocher, ou valeur qui defile au clic ("&lt; 115% &gt;").</summary>
         private static void AddRow(RectTransform parent, FeatureToggle t)
         {
+            if (t.IsSlider)
+            {
+                AddSliderRow(parent, t);
+                return;
+            }
             bool sub = t.Label.StartsWith(" ");
             var row = UIKit.FlatButton(parent, "Row_" + t.Key, null, 0, Color.white, Theme.White, () =>
             {
@@ -258,6 +378,7 @@ namespace QualityOfLife
             rowToggles.Add(t);
             rowChecks.Add(check);
             rowValues.Add(value);
+            rowSliders.Add(null);
         }
     }
 
@@ -270,7 +391,7 @@ namespace QualityOfLife
             var options = Traverse.Create(screen).Field("btnOptions").GetValue<Button>();
             if (options == null)
             {
-                Plugin.Log.LogWarning("Main menu options button not found, use " + Settings.PanelKey.Value + " to open the panel.");
+                Plugin.Log.LogWarning("Main menu options button not found, the mod settings stay reachable from the in-game menu.");
                 return;
             }
             if (options.transform.parent.Find("btnQualityOfLife") != null) return;
@@ -289,7 +410,7 @@ namespace QualityOfLife
             {
                 icon.sprite = PixelArt.QolIcon();
                 icon.preserveAspect = true;
-                icon.rectTransform.sizeDelta = new Vector2(32, 32);
+                icon.rectTransform.sizeDelta = PixelArt.QolIconSize;
             }
             UIKit.Tooltip(go, ModInfo.Name + " by " + ModInfo.Author + " (mod settings)");
             Plugin.Log.LogInfo("Main menu button added.");

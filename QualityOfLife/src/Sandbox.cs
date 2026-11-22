@@ -7,6 +7,7 @@ using Mindnight.Data;
 using Mindnight.Packets;
 using Mindnight.Packets.Clientbound;
 using Mindnight.Packets.Serverbound;
+using Mindnight.PlayStates;
 using Steamworks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -16,7 +17,7 @@ namespace QualityOfLife
     /// <summary>
     /// Partie de test hors ligne : coupe la connexion, bloque tout envoi vers le serveur et injecte
     /// de faux paquets serveur dans NetworkManager.OnMessage (meme chemin qu'une vraie partie).
-    /// Sert a voir les fonctionnalites du mod sans trouver 5 joueurs. F9 termine la partie.
+    /// Les bots jouent toutes les phases (discussion, propositions, votes, missions). F9 termine la partie.
     /// </summary>
     internal static class Sandbox
     {
@@ -75,24 +76,31 @@ namespace QualityOfLife
 
         public static void Tick()
         {
-            if (!Active && Input.GetKeyDown(KeyCode.F9) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) && !InputGuard.Typing)
-            {
-                SandboxDialog.Open();
-                return;
-            }
             if (!Active || NetworkManager.Instance == null) return;
             NetworkManager.Instance.lastKeepAlive = Time.time;
             while (pending.Count > 0) Inject(pending.Dequeue());
-            if (Game.Active && !ended && Time.time - startedAt > 10f && Input.GetKeyDown(KeyCode.F9) && !InputGuard.Typing) EndGame();
+            if (Game.Active && !ended && Time.time - startedAt > 10f && Input.GetKeyDown(KeyCode.F9) && !InputGuard.Typing) EndGame(true);
         }
 
-        /// <summary>Appele a la place de NetworkManager.Send : renvoie en echo ce qui doit l'etre.</summary>
+        /// <summary>Appele a la place de NetworkManager.Send : echo du chat, et actions du joueur local pendant les phases.</summary>
         public static void OnSend(IPacket msg)
         {
             if (msg is SendChatPacket chat)
                 pending.Enqueue(new ReceiveChatPacket { Slot = LocalSlot, Message = chat.Message });
             else if (msg is RequestAnimationPacket anim)
                 pending.Enqueue(new PlayAnimationPacket { Player = LocalSlot, AnimationName = anim.AnimationName });
+            else if (msg is TalkPhaseSkipPacket)
+                localSkip = true;
+            else if (msg is UpdateSelectPacket sel && sel.Submit)
+            {
+                localPassed = sel.Pass;
+                localTeam = sel.Slots ?? new int[0];
+                localSubmitted = true;
+            }
+            else if (msg is VotePacket vote)
+                localVote = vote.Action == VoteAction.Accept ? 1 : 2;
+            else if (msg is MissionActionPacket action)
+                localMission = action.MissionAction == MissionAction.Hack ? 2 : 1;
         }
 
         private static void Inject(IPacket packet)
@@ -131,20 +139,83 @@ namespace QualityOfLife
 
         private static int HackerCount(int n) => n <= 6 ? 2 : n <= 9 ? 3 : 4;
 
-        /// <summary>Equipe de "size" joueurs consecutifs a partir de "start" (dans l'ordre des sieges).</summary>
-        private static int[] Team(int start, int size) => Enumerable.Range(0, size).Select(i => (start + i) % players).ToArray();
+        // ------------------------------------------------------------------ deroulement d'une partie simulee
 
-        private static int[] Others(int[] team) => Enumerable.Range(0, players).Where(s => !team.Contains(s)).ToArray();
+        private static readonly System.Random rng = new System.Random();
+        private static bool localSkip, localSubmitted, localPassed;
+        private static int[] localTeam;
+        private static int localVote, localMission;
+
+        private static bool Alive => Active && Game.Active && !ended;
+
+        private static WaitUntil Wait(float seconds, System.Func<bool> done = null)
+        {
+            float end = Time.time + seconds;
+            return new WaitUntil(() => !Alive || Time.time >= end || (done != null && done()));
+        }
+
+        private static float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        private static bool Chance(double p) => rng.NextDouble() < p;
+        private static int Bot(params int[] exclude)
+        {
+            var pool = Enumerable.Range(1, players - 1).Where(s => !exclude.Contains(s)).ToList();
+            return pool.Count == 0 ? 1 : pool[rng.Next(pool.Count)];
+        }
+
+        private static readonly string[] TalkLines =
+        {
+            "hi all, gl hf", "who wants node 1?", "I'm agent, trust me", "propose me pls", "{p} you're quiet",
+            "I can go on this one", "not {p} please", "let's keep the same team", "{p} is clean for me",
+            "hammer is coming, think about it", "sus", "I don't like this", "trust", "where is {p}'s vote from?",
+        };
+        private static readonly string[] SecuredLines = { "clean node, nice", "ez", "told you", "good team" };
+        private static readonly string[] HackedLines = { "it wasn't me!!", "{p}?", "who hacked", "I knew it", "wow" };
+
+        private static void BotSays(string[] lines, int exclude = -1)
+        {
+            int who = Bot(exclude);
+            string line = lines[rng.Next(lines.Length)].Replace("{p}", names[Bot(who)]);
+            Chat(who, line);
+        }
+
+        /// <summary>Equipe proposee par un bot : lui-meme, puis des joueurs au hasard (un hacker glisse un complice si possible).</summary>
+        private static int[] BotTeam(int proposer, int size)
+        {
+            var team = new List<int> { proposer };
+            var others = Enumerable.Range(0, players).Where(s => s != proposer).OrderBy(_ => rng.Next()).ToList();
+            if (hackers.Contains(proposer) && Chance(0.5))
+            {
+                int mate = others.FirstOrDefault(s => hackers.Contains(s) && s != proposer);
+                if (others.Contains(mate) && hackers.Contains(mate)) { team.Add(mate); others.Remove(mate); }
+            }
+            foreach (int s in others)
+            {
+                if (team.Count >= size) break;
+                team.Add(s);
+            }
+            return team.Take(size).ToArray();
+        }
+
+        private static bool BotVote(int bot, int[] team, bool hammer)
+        {
+            if (hammer) return true;
+            bool hackerOnTeam = team.Any(s => hackers.Contains(s));
+            if (hackers.Contains(bot)) return hackerOnTeam || Chance(0.3);
+            return team.Contains(bot) ? Chance(0.85) : Chance(0.5);
+        }
 
         private static IEnumerator Run()
         {
             int n = players;
             names = new string[n];
             names[0] = LocalName();
-            for (int i = 1; i < n; i++) names[i] = BotNames[(i - 1) % BotNames.Length];
+            var botNames = BotNames.OrderBy(_ => rng.Next()).ToArray();
+            for (int i = 1; i < n; i++) names[i] = botNames[(i - 1) % botNames.Length];
             int hc = HackerCount(n);
-            hackers = Enumerable.Range(0, hc).Select(i => n - 1 - 2 * i).Where(s => s > 0).Concat(new[] { 1 }).Distinct().Take(hc).ToArray();
+            hackers = Enumerable.Range(1, n - 1).OrderBy(_ => rng.Next()).Take(hc).OrderBy(s => s).ToArray();
             var sizes = MissionSizes(n);
+            var minHacks = new[] { 1, 1, 1, n >= 7 ? 2 : 1, 1 };
+            int first = rng.Next(n);
 
             Inject(new GameFoundPacket
             {
@@ -153,12 +224,12 @@ namespace QualityOfLife
                 GuyRole = GuyRole.Agent,
                 HackersAmount = hc,
                 MissionInfo = sizes,
-                MissionMinhacks = new[] { 1, 1, 1, n >= 7 ? 2 : 1, 1 },
+                MissionMinhacks = minHacks,
                 Hackers = new int[0],
-                FirstPlayer = 0,
+                FirstPlayer = first,
                 MatchType = MatchType.Custom,
                 Map = Map.SubwayNormal,
-                Options = new GameOptions { MaxPlayers = n },
+                Options = new GameOptions { MaxPlayers = n, HammerEnabled = true, SkipTalkingPhaseEnabled = true },
                 VoiceChat = false,
             });
             for (int i = 0; i < n; i++)
@@ -193,72 +264,149 @@ namespace QualityOfLife
             yield return new WaitForSeconds(0.5f);
             Inject(new GameStartPacket { Disconnected = new int[0], AFK = new int[0] });
 
+            // Drapeaux au hasard pour les bots (ils n'ont pas de compte Steam)
+            var available = new HashSet<string>(CountryFlags.Codes());
+            var countries = BotCountries.Where(available.Contains).OrderBy(_ => rng.Next()).ToList();
+            for (int i = 1; i < n && countries.Count > 0; i++) CountryFlags.SetFakeCountry(i, countries[(i - 1) % countries.Count]);
+
             var pm = Game.PM;
-            yield return new WaitForSeconds(2.5f);
-            if (pm == null) yield break;
+            yield return Wait(2.5f);
+            if (!Alive || pm == null) yield break;
             pm.ui.pnlIntroGood.transform.parent.gameObject.SetActive(false);
             pm.ui.topDashboard.ShowStartGameState();
-            pm.ui.txtStatus.text = "OFFLINE TEST GAME - chat works, F9 ends the game";
-            Toast.Show("Offline test game: right-click players, try the chat, F9 ends the game.", 8f);
+            Toast.Show("Offline test game: the bots play every phase with you. F9 ends the game.", 8f);
 
-            Chat(1, "hi all, gl hf");
-            yield return new WaitForSeconds(1.2f);
-            Chat(3, "hello! who wants node 1?");
-            yield return new WaitForSeconds(1.5f);
-            Chat(2, names[0] + " propose me pls");
-            yield return new WaitForSeconds(2f);
+            int proposer = first, secured = 0, hacked = 0;
+            for (int node = 1; node <= 5 && secured < 3 && hacked < 3; node++)
+            {
+                // ---- discussion
+                localSkip = false;
+                float talk = node == 1 ? 20f : 12f;
+                Inject(new TalkPhaseStartPacket { Duration = (int)(talk * 1000) });
+                yield return Wait(Rand(2f, 4f), () => localSkip);
+                if (!localSkip) BotSays(TalkLines);
+                yield return Wait(Rand(3f, 5f), () => localSkip);
+                if (!localSkip) BotSays(TalkLines);
+                yield return Wait(talk, () => localSkip);
+                if (!Alive) yield break;
+                Inject(new TalkPhaseEndPacket());
+                yield return Wait(0.5f);
 
-            // Noeud 1 : securise (propose par le joueur 1)
-            var team1 = Team(0, sizes[0]);
-            Node(pm, 1, 0, team1, Others(new[] { n - 1 }), new[] { n - 1 }, failed: false, hacks: 0);
-            yield return new WaitForSeconds(1.5f);
-            Chat(4, "clean node, nice");
-            yield return new WaitForSeconds(2f);
-            Chat(n - 2, "I want to go on 2");
+                // ---- propositions et votes jusqu'a ce qu'une equipe passe
+                int fails = 0;
+                int[] team;
+                while (true)
+                {
+                    int next = (proposer + 1) % n;
+                    bool hammer = fails >= 4;
+                    localSubmitted = false;
+                    localPassed = false;
+                    localTeam = null;
+                    float selectTime = proposer == LocalSlot ? 60f : 30f;
+                    Inject(new SelectPhaseStartPacket { Player = proposer, NextPlayer = next, Amount = sizes[node - 1], Duration = (int)(selectTime * 1000), Mission = node });
 
-            // Noeud 2 : une proposition refusee, puis hacke
-            yield return new WaitForSeconds(2f);
-            var rejected = Team(1, sizes[1]);
-            Proposal(pm, 2, 1, rejected, rejected.Take(2).ToArray(), Others(rejected.Take(2).ToArray()));
-            yield return new WaitForSeconds(1.5f);
-            Chat(n - 1, "no " + names[2] + " on 2, sorry");
-            yield return new WaitForSeconds(2f);
-            var team2 = Team(2, sizes[1]).Where(s => s != hackers[0]).Take(sizes[1] - 1).Concat(new[] { hackers[0] }).ToArray();
-            Node(pm, 2, 2, team2, Others(new[] { 0, 3 }), new[] { 0, 3 }, failed: true, hacks: 1);
-            yield return new WaitForSeconds(1.5f);
-            Chat(2, "it wasn't me!!");
-            yield return new WaitForSeconds(1.5f);
-            Chat(4, names[hackers[0]] + "?");
+                    bool passed;
+                    if (proposer == LocalSlot)
+                    {
+                        yield return Wait(selectTime, () => localSubmitted);
+                        if (!Alive) yield break;
+                        passed = !localSubmitted ? !hammer : localPassed && !hammer;
+                        team = localSubmitted && !localPassed && localTeam != null && localTeam.Length == sizes[node - 1]
+                            ? localTeam
+                            : BotTeam(LocalSlot, sizes[node - 1]);
+                    }
+                    else
+                    {
+                        passed = !hammer && Chance(0.12);
+                        team = BotTeam(proposer, sizes[node - 1]);
+                        if (!passed)
+                        {
+                            // selection visible petit a petit, comme un vrai joueur
+                            for (int k = 1; k <= team.Length; k++)
+                            {
+                                yield return Wait(Rand(0.6f, 1.3f));
+                                if (!Alive) yield break;
+                                Inject(new UpdateSelectPacket { Slots = team.Take(k).ToArray(), Submit = false });
+                            }
+                        }
+                        yield return Wait(Rand(1f, 2f));
+                        if (!Alive) yield break;
+                    }
 
-            // Noeud 3 : securise
-            yield return new WaitForSeconds(3f);
-            var team3 = Team(3, sizes[2]).Where(s => !hackers.Contains(s)).Concat(Team(0, n).Where(s => !hackers.Contains(s))).Distinct().Take(sizes[2]).ToArray();
-            Node(pm, 3, 3, team3, Others(hackers), hackers, failed: false, hacks: 0);
-            yield return new WaitForSeconds(1.5f);
-            Chat(3, "2-1 for us");
+                    if (passed)
+                    {
+                        Inject(new SelectPhaseEndPacket { Proposer = proposer, SelectedTeam = new int[0], Passed = true });
+                        proposer = next;
+                        yield return Wait(1f);
+                        continue;
+                    }
+
+                    Inject(new SelectPhaseEndPacket { Proposer = proposer, SelectedTeam = team, Passed = false });
+                    localVote = 0;
+                    Inject(new VotePhaseStartPacket { Players = team, Duration = 30000, Proposer = proposer });
+
+                    var votes = new Dictionary<int, bool>();
+                    var order = Enumerable.Range(1, n - 1).OrderBy(_ => rng.Next()).ToList();
+                    float voteEnd = Time.time + 30f;
+                    foreach (int bot in order)
+                    {
+                        yield return Wait(Rand(0.3f, 1.4f));
+                        if (!Alive) yield break;
+                        votes[bot] = BotVote(bot, team, hammer);
+                        Inject(new VoteMadePacket { Slot = bot });
+                    }
+                    yield return new WaitUntil(() => !Alive || localVote != 0 || Time.time >= voteEnd);
+                    yield return Wait(1f);
+                    if (!Alive) yield break;
+                    votes[LocalSlot] = localVote != 2;
+
+                    var votesFor = votes.Where(kv => kv.Value).Select(kv => kv.Key).OrderBy(s => s).ToArray();
+                    var votesAgainst = votes.Where(kv => !kv.Value).Select(kv => kv.Key).OrderBy(s => s).ToArray();
+                    bool accepted = votesFor.Length > votesAgainst.Length || hammer;
+                    Inject(new VotePhaseEndPacket { VotesFor = votesFor, VotesAgainst = votesAgainst, Passed = accepted });
+                    yield return Wait(3f);
+                    if (!Alive) yield break;
+                    if (accepted) break;
+                    fails++;
+                    proposer = next;
+                }
+
+                // ---- mission
+                localMission = 0;
+                bool localOnTeam = team.Contains(LocalSlot);
+                Inject(new MissionPhaseStartPacket { Mission = node, Players = team, Duration = 20000 });
+                if (localOnTeam) yield return Wait(20f, () => localMission != 0);
+                else yield return Wait(Rand(3f, 5f));
+                if (!Alive) yield break;
+                int hacks = team.Count(s => hackers.Contains(s) && Chance(0.75));
+                if (localMission == 2) hacks++;
+                bool failed = hacks >= minHacks[node - 1];
+                Inject(new MissionPhaseEndPacket { Mission = node, Failed = failed, NumHacks = hacks, Proposer = proposer });
+                if (failed) hacked++; else secured++;
+                proposer = (proposer + 1) % n;
+
+                yield return Wait(Rand(4f, 5f));
+                if (!Alive) yield break;
+                BotSays(failed ? HackedLines : SecuredLines);
+                yield return Wait(2.5f);
+                if (!Alive) yield break;
+            }
+
+            yield return Wait(1.5f);
+            if (Alive) EndGame(hacked >= 3);
         }
 
-        private static void Proposal(PlayManager pm, int node, int proposer, int[] team, int[] votesFor, int[] votesAgainst)
+        private static readonly string[] BotCountries =
         {
-            if (pm == null) return;
-            pm.currentMission = node;
-            Inject(new SelectPhaseEndPacket { Proposer = proposer, SelectedTeam = team, Passed = false });
-            Inject(new VotePhaseEndPacket { VotesFor = votesFor, VotesAgainst = votesAgainst, Passed = votesFor.Length > votesAgainst.Length });
-        }
-
-        private static void Node(PlayManager pm, int node, int proposer, int[] team, int[] votesFor, int[] votesAgainst, bool failed, int hacks)
-        {
-            if (pm == null) return;
-            Proposal(pm, node, proposer, team, votesFor, votesAgainst);
-            Inject(new MissionPhaseEndPacket { Mission = node, Failed = failed, NumHacks = hacks, Proposer = proposer });
-        }
+            "fr", "us", "de", "gb", "br", "es", "it", "ru", "pl", "se", "nl", "ca", "jp", "kr", "au", "mx", "ar", "tr", "ua", "ge",
+        };
 
         public static void EndGameNow()
         {
-            if (Active && Game.Active && !ended) EndGame();
+            if (Active && Game.Active && !ended) EndGame(true);
         }
 
-        private static void EndGame()
+        private static void EndGame(bool hackersWon)
         {
             ended = true;
             var roles = Enumerable.Range(0, players)
@@ -266,7 +414,7 @@ namespace QualityOfLife
                 .ToArray();
             Inject(new GameEndPacket
             {
-                Hacked = true,
+                Hacked = hackersWon,
                 Canceled = false,
                 Roles = roles,
                 Hackers = hackers,

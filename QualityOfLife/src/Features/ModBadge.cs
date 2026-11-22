@@ -61,7 +61,7 @@ namespace QualityOfLife
             le.preferredWidth = 14;
             le.preferredHeight = 14;
 
-            var txt = UIKit.Text(line, "Text", $"{ModInfo.Name} v{ModInfo.Version}  <color=#6A6A6A>loaded ({Settings.PanelKey.Value}: settings)</color>", 20, Theme.Hex("#B4B4B4"), TextAnchor.MiddleLeft);
+            var txt = UIKit.Text(line, "Text", $"{ModInfo.Name} v{ModInfo.Version}  <color=#6A6A6A>loaded</color>", 20, Theme.Hex("#B4B4B4"), TextAnchor.MiddleLeft);
             txt.horizontalOverflow = HorizontalWrapMode.Overflow;
             var sh = txt.gameObject.AddComponent<Shadow>();
             sh.effectColor = new Color(0, 0, 0, 0.8f);

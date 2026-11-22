@@ -63,7 +63,7 @@ namespace QualityOfLife
 
             var icon = UIKit.Image(panel, "Icon", PixelArt.QolIcon(), Color.white);
             icon.preserveAspect = true;
-            icon.gameObject.AddComponent<LayoutElement>().preferredHeight = 64;
+            icon.gameObject.AddComponent<LayoutElement>().preferredHeight = PixelArt.QolIconSize.y * 3f;
 
             Line(panel, "OFFLINE TEST GAME", 44, Theme.White, 48);
             Line(panel, "A fake local game to try " + ModInfo.Name + ". You are disconnected from the MINDNIGHT server while it runs, and reconnected when you leave it. F9 ends the game.", 22, Theme.TextGray, 84);
@@ -163,7 +163,7 @@ namespace QualityOfLife
             {
                 device.sprite = PixelArt.QolIcon();
                 device.preserveAspect = true;
-                device.rectTransform.sizeDelta = new Vector2(112f, 112f);
+                device.rectTransform.sizeDelta = PixelArt.QolIconSize * 3f;
                 device.rectTransform.anchoredPosition = new Vector2(120f, 40f);
             }
             Plugin.Log.LogInfo("Offline test tile added to the play menu.");
