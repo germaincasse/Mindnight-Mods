@@ -397,6 +397,26 @@ namespace QualityOfLife
 
         public static readonly Color KofiRed = new Color32(255, 94, 91, 255);
 
+        private static Sprite kofiLogo;
+
+        /// <summary>Logo Ko-fi officiel (PNG embarque dans la DLL, fond transparent).</summary>
+        public static Sprite KofiLogo()
+        {
+            if (kofiLogo != null) return kofiLogo;
+            using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("kofi.png"))
+            {
+                if (s == null) return KofiCup();
+                var data = new byte[s.Length];
+                s.Read(data, 0, data.Length);
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.DontUnloadUnusedAsset };
+                ImageConversion.LoadImage(tex, data);
+                tex.filterMode = FilterMode.Bilinear;
+                kofiLogo = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+                kofiLogo.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            }
+            return kofiLogo;
+        }
+
         /// <summary>Tasse Ko-fi : tasse blanche, coeur de la couleur du fond.</summary>
         public static Sprite KofiCup()
         {

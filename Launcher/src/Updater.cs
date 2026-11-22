@@ -19,12 +19,28 @@ namespace MindnightLauncher
         public string Folder;
         public string Sha256;
         public string Description;
+        public string Changes;
+    }
+
+    /// <summary>Mods geres par le launcher, affiches meme sans connexion ou avant la premiere release.</summary>
+    internal static class KnownMods
+    {
+        public static readonly ModEntry[] All =
+        {
+            new ModEntry
+            {
+                Id = "QualityOfLife", Name = "QualityOfLife", Author = "Plimpton",
+                File = "QualityOfLife.dll", Folder = "QualityOfLife",
+                Description = "Notes, tags, hammer, chat tools, node pips, game timer",
+            },
+        };
     }
 
     /// <summary>manifest.json publie avec chaque release GitHub.</summary>
     internal class Manifest
     {
         public string Tag;
+        public string Date;
         public string LauncherVersion;
         public string LauncherFile;
         public string LauncherSha256;
@@ -39,7 +55,7 @@ namespace MindnightLauncher
         {
             var o = MiniJson.Read(json) as Dictionary<string, object>;
             if (o == null) throw new FormatException("invalid manifest");
-            var m = new Manifest { Tag = MiniJson.Str(o, "tag") };
+            var m = new Manifest { Tag = MiniJson.Str(o, "tag"), Date = MiniJson.Str(o, "date") };
             if (o.TryGetValue("launcher", out var l) && l is Dictionary<string, object> ld)
             {
                 m.LauncherVersion = MiniJson.Str(ld, "version");
@@ -65,6 +81,7 @@ namespace MindnightLauncher
                     Folder = MiniJson.Str(md, "folder"),
                     Sha256 = MiniJson.Str(md, "sha256"),
                     Description = MiniJson.Str(md, "description"),
+                    Changes = MiniJson.Str(md, "changes"),
                 });
             }
             foreach (var item in MiniJson.List(o, "obsolete"))

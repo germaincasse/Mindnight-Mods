@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\MUNRO.ttf" LogicalName="MUNRO.ttf" />
+    <EmbeddedResource Include="Resources\kofi.png" LogicalName="kofi.png" />
     <None Include="Resources\MUNRO-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

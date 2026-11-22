@@ -186,10 +186,17 @@ namespace QualityOfLife
         {
             var wrap = UIKit.Rect("Kofi", parent);
             wrap.gameObject.AddComponent<LayoutElement>().preferredHeight = 74;
-            var b = UIKit.FlatButton(wrap, "KofiButton", null, 0, PixelArt.KofiRed, Theme.White, () => Application.OpenURL(ModInfo.KofiUrl));
-            ((RectTransform)b.transform).Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -4f), new Vector2(52f, 40f));
-            var cup = UIKit.Image(b.transform, "Cup", PixelArt.KofiCup(), Color.white);
-            cup.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1f, 0f), new Vector2(32f, 24f));
+            var logo = UIKit.Image(wrap, "KofiButton", PixelArt.KofiLogo(), Color.white, true);
+            logo.preserveAspect = true;
+            logo.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, 0f), new Vector2(60f, 48f));
+            var b = logo.gameObject.AddComponent<Button>();
+            b.targetGraphic = logo;
+            b.transition = Selectable.Transition.ColorTint;
+            var tint = ColorBlock.defaultColorBlock;
+            tint.highlightedColor = new Color(1f, 0.85f, 0.85f, 1f);
+            tint.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
+            b.colors = tint;
+            b.onClick.AddListener(() => Application.OpenURL(ModInfo.KofiUrl));
             var label = UIKit.Text(wrap, "Label", "buy me a coffee!", 20, PixelArt.KofiRed, TextAnchor.LowerCenter);
             label.rectTransform.Stretch(0, 2, 0, 0);
             var hover = b.gameObject.AddComponent<QolHover>();

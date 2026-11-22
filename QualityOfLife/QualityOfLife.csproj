@@ -23,6 +23,10 @@
     <Reference Include="$(ManagedDir)\Assembly-CSharp*.dll;$(ManagedDir)\UnityEngine*.dll;$(ManagedDir)\Unity.*.dll;$(ManagedDir)\DOTween*.dll;$(ManagedDir)\VivoxUnity.dll" Private="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\kofi.png" LogicalName="kofi.png" />
+  </ItemGroup>
+
   <!-- Copie la DLL dans le dossier plugins de BepInEx apres compilation -->
   <Target Name="DeployToGame" AfterTargets="Build" Condition="Exists('$(MindnightDir)\BepInEx') And '$(Deploy)' != 'false'">
     <MakeDir Directories="$(MindnightDir)\BepInEx\plugins\QualityOfLife" />

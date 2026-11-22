@@ -117,6 +117,9 @@ namespace QualityOfLife
                     else if (cmd == "sandbox") Features.Safe("cmd sandbox", SandboxDialog.Open);
                     else if (cmd.StartsWith("sandbox ")) Features.Safe("cmd sandbox n", () => Sandbox.Start(int.Parse(cmd.Substring(8))));
                     else if (cmd == "endgame") Features.Safe("cmd endgame", Sandbox.EndGameNow);
+                    else if (cmd == "playmenu") Features.Safe("cmd playmenu", () => Mindnight.Matchmaking.Instance?.OpenMatchingSelector());
+                    else if (cmd.StartsWith("popup ")) Features.Safe("cmd popup", () => NotesPopup.Open(Game.PM.GuyArray[int.Parse(cmd.Substring(6))]));
+                    else if (cmd == "close") Features.Safe("cmd close", () => { NotesPopup.Close(); SettingsPanel.Close(); SandboxDialog.Close(); });
                 }
             }
 

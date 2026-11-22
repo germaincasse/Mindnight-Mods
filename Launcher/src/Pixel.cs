@@ -252,6 +252,22 @@ namespace MindnightLauncher
             return Icon.FromHandle(bmp.GetHicon());
         }
 
+        private static Image kofi;
+
+        /// <summary>Logo Ko-fi officiel (PNG embarque, fond transparent).</summary>
+        public static Image KofiLogo()
+        {
+            if (kofi != null) return kofi;
+            try
+            {
+                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("kofi.png"))
+                using (var img = Image.FromStream(s))
+                    kofi = new Bitmap(img);
+            }
+            catch { }
+            return kofi;
+        }
+
         public static Image LoadImage(string path)
         {
             // Copie en memoire pour ne pas verrouiller le fichier du jeu.

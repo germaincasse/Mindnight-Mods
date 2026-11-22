@@ -28,8 +28,11 @@ namespace MindnightLauncher
         {
             public ModEntry Entry;
             public string Installed;
+            public string Latest;
             public string State;
             public Color StateColor;
+            public string Note;
+            public Color NoteColor;
         }
 
         private readonly List<Widget> widgets = new List<Widget>();
@@ -54,7 +57,7 @@ namespace MindnightLauncher
             BackColor = Pixel.Bg;
             DoubleBuffered = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            try { Icon = Pixel.AppIcon(); } catch { }
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             using (var g = CreateGraphics()) scale = Math.Max(1f, g.DpiX / 96f);
             ClientSize = new Size((int)(W * scale), (int)(H * scale));
@@ -106,11 +109,15 @@ namespace MindnightLauncher
                 Click = () => OpenUrl(Info.KofiUrl),
                 Draw = (g, w) =>
                 {
-                    var box = new RectangleF(w.Rect.X + 36, w.Rect.Y + (w.Hover ? 0 : 2), 60, 48);
-                    Color red = w.Hover ? Color.FromArgb(255, 120, 117) : Pixel.Kofi;
-                    Pixel.Frame(g, box, red, Color.FromArgb(255, 150, 148), Color.FromArgb(201, 64, 62), 2);
-                    var pal = new Dictionary<char, Color> { ['w'] = Color.White, ['r'] = red };
-                    Pixel.Pattern(g, Pixel.KofiCup, pal, box.X + 14, box.Y + 12, 2);
+                    var logo = Pixel.KofiLogo();
+                    if (logo != null)
+                    {
+                        float lw = w.Hover ? 70f : 64f, lh = lw * logo.Height / logo.Width;
+                        var old = g.InterpolationMode;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(logo, w.Rect.X + (w.Rect.Width - lw) / 2f, w.Rect.Y + 50 - lh, lw, lh);
+                        g.InterpolationMode = old;
+                    }
                     var s = Pixel.Measure(g, "buy me a coffee!", 20);
                     Pixel.DrawText(g, "buy me a coffee!", 20, w.Hover ? Color.White : Pixel.Kofi, w.Rect.X + (w.Rect.Width - s.Width) / 2f, w.Rect.Y + 56);
                 },
@@ -216,19 +223,21 @@ namespace MindnightLauncher
             Pixel.DrawText(g, "MODS", 30, Pixel.Text, 578, 132);
             Pixel.Fill(g, Color.FromArgb(70, 70, 70), 578, 206, 324, 2);
 
-            float y = 216;
-            if (modRows.Count == 0)
-                Pixel.DrawText(g, busy ? "Loading the mod list..." : "No mod list available yet.", 20, Pixel.TextGray, 580, y + 6);
+            float y = 214;
             foreach (var row in modRows)
             {
                 Pixel.DrawText(g, row.Entry.Name, 30, Pixel.Text, 580, y);
                 var ns = Pixel.Measure(g, row.Entry.Name + " ", 30);
                 Pixel.DrawText(g, "by " + row.Entry.Author, 20, Pixel.TextGray, 580 + ns.Width, y + 8);
-                Pixel.DrawText(g, row.State, 20, row.StateColor, 580, y + 34);
-                if (!string.IsNullOrEmpty(row.Entry.Description))
-                    Pixel.DrawText(g, row.Entry.Description, 16, Pixel.TextDim, 580, y + 56);
-                y += 84;
+                Pixel.DrawText(g, "Installed: " + (row.Installed != null ? "v" + row.Installed : "no"), 18, Pixel.TextGray, 580, y + 34);
+                Pixel.DrawText(g, "Latest: " + (row.Latest != null ? "v" + row.Latest : "?"), 18, Pixel.TextGray, 760, y + 34);
+                Pixel.DrawText(g, row.State, 20, row.StateColor, 580, y + 54);
+                if (!string.IsNullOrEmpty(row.Note))
+                    Pixel.DrawText(g, row.Note, 16, row.NoteColor, 580, y + 76);
+                y += 104;
             }
+            if (manifest != null && !string.IsNullOrEmpty(manifest.Date))
+                Pixel.DrawText(g, "Last release: " + manifest.Date, 16, Pixel.TextDim, 580, 388);
 
             // Statut + progression
             Pixel.DrawText(g, status, 18, statusColor, 562, 418);
@@ -352,6 +361,7 @@ namespace MindnightLauncher
                 return;
             }
             modsEnabled = Updater.ModsEnabled(gameDir) || !Updater.BepInExInstalled(gameDir);
+            RefreshModRows();
 
             SetStatus("Checking for updates...", Pixel.TextGray);
             try
@@ -361,6 +371,7 @@ namespace MindnightLauncher
             catch (Exception ex)
             {
                 manifest = null;
+                RefreshModRows();
                 SetStatus(ex.Message.Contains("404") ? "No release published on GitHub yet." : "Can't reach GitHub, using installed files.", Pixel.Warn);
                 return;
             }
@@ -383,23 +394,40 @@ namespace MindnightLauncher
             if (modsEnabled) EnsureMods();
         }
 
-        private void RefreshModRows()
+        /// <summary>
+        /// Une ligne par mod : celles du manifeste si on a pu le lire, sinon les mods connus du launcher
+        /// (QualityOfLife), avec la version installee lue dans la DLL.
+        /// </summary>
+        private void RefreshModRows(Dictionary<string, string> updatedFrom = null)
         {
             var rows = new List<ModRow>();
-            if (manifest != null && gameDir != null)
+            var list = manifest != null && manifest.Mods.Count > 0 ? manifest.Mods.ToArray() : KnownMods.All;
+            foreach (var m in list)
             {
-                foreach (var m in manifest.Mods)
+                string inst = gameDir != null ? Updater.InstalledModVersion(gameDir, m) : null;
+                var row = new ModRow { Entry = m, Installed = inst, Latest = manifest != null ? m.Version : null, Note = m.Description, NoteColor = Pixel.TextDim };
+                if (manifest == null)
                 {
-                    string inst = Updater.InstalledModVersion(gameDir, m);
-                    bool ok = inst != null && Updater.ModUpToDate(gameDir, m);
-                    rows.Add(new ModRow
-                    {
-                        Entry = m,
-                        Installed = inst,
-                        State = ok ? $"v{m.Version}  up to date" : inst == null ? $"v{m.Version}  not installed" : $"v{inst} -> v{m.Version}  update available",
-                        StateColor = ok ? Pixel.Agent : Pixel.Warn,
-                    });
+                    row.State = inst != null ? "Can't check for updates right now" : "Not installed (needs an internet connection)";
+                    row.StateColor = inst != null ? Pixel.TextGray : Pixel.Warn;
                 }
+                else if (inst != null && Updater.ModUpToDate(gameDir, m))
+                {
+                    row.State = "Up to date";
+                    row.StateColor = Pixel.Agent;
+                    if (updatedFrom != null && updatedFrom.TryGetValue(m.Id, out var from))
+                    {
+                        row.State = from == null ? "Installed v" + m.Version : $"Updated v{from} -> v{m.Version}";
+                        if (!string.IsNullOrEmpty(m.Changes)) { row.Note = "New: " + m.Changes; row.NoteColor = Pixel.Agent; }
+                    }
+                }
+                else
+                {
+                    row.State = inst == null ? "Will be installed" : "Update available";
+                    row.StateColor = Pixel.Warn;
+                    if (!string.IsNullOrEmpty(m.Changes)) { row.Note = "New: " + m.Changes; row.NoteColor = Pixel.Warn; }
+                }
+                rows.Add(row);
             }
             BeginInvoke(new Action(() =>
             {
@@ -424,13 +452,15 @@ namespace MindnightLauncher
                 Updater.SetModsEnabled(gameDir, true);
             }
             int updated = Updater.RemoveObsolete(gameDir, manifest);
+            var updatedFrom = new Dictionary<string, string>();
             foreach (var m in manifest.Mods)
             {
                 if (Updater.ModUpToDate(gameDir, m)) continue;
+                updatedFrom[m.Id] = Updater.InstalledModVersion(gameDir, m);
                 Updater.InstallMod(gameDir, manifest, m, OnProgress);
                 updated++;
             }
-            RefreshModRows();
+            RefreshModRows(updatedFrom);
             SetStatus(updated > 0 ? $"{updated} mod(s) updated. Ready to play!" : "Everything is up to date. Ready to play!", Pixel.Agent);
         }
 

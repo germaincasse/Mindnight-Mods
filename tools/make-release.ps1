@@ -5,7 +5,9 @@
 #
 # Usage : powershell -File tools/make-release.ps1 [-Tag v2026.11.22]
 param(
-    [string]$Tag = ("v" + (Get-Date -Format "yyyy.MM.dd-HHmm"))
+    [string]$Tag = ("v" + (Get-Date -Format "yyyy.MM.dd-HHmm")),
+    # Resume court des nouveautes du mod, affiche par le launcher
+    [string]$Changes = ""
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -38,6 +40,7 @@ $launcherVersion = [regex]::Match((Get-Content (Join-Path $root "Launcher/Mindni
 
 $manifest = [ordered]@{
     tag      = $Tag
+    date     = (Get-Date -Format "yyyy-MM-dd")
     launcher = [ordered]@{ version = $launcherVersion; file = "MindnightLauncher.exe"; sha256 = (Sha (Join-Path $dist "MindnightLauncher.exe")) }
     bepinex  = [ordered]@{ version = $bepVersion; url = $bepUrl; sha256 = (Sha $bepZip) }
     # Anciens fichiers a supprimer chez les joueurs (le mod s'appelait "Dossier")
@@ -46,7 +49,8 @@ $manifest = [ordered]@{
         [ordered]@{
             id = "QualityOfLife"; name = "QualityOfLife"; author = "Plimpton"; version = $modVersion
             file = "QualityOfLife.dll"; folder = "QualityOfLife"; sha256 = (Sha (Join-Path $dist "QualityOfLife.dll"))
-            description = "Notes, tags, numbers, chat tools, node pips, game timer"
+            description = "Notes, tags, hammer, chat tools, node pips, game timer"
+            changes = $Changes
         }
     )
 }
