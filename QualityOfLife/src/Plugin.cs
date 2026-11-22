@@ -13,9 +13,9 @@ namespace QualityOfLife
     internal static class ModInfo
     {
         public const string Guid = "plimpton.mindnight.qualityoflife";
-        public const string Name = "QualityOfLife";
+        public const string Name = "Quality Of Life"; // nom affiche (fichiers et dossiers : QualityOfLife)
         public const string Author = "Plimpton";
-        public const string Version = "0.4.1";
+        public const string Version = "0.5.0";
         public const string RepoUrl = "https://github.com/germaincasse/Mindnight-Mods";
     }
 
@@ -87,6 +87,17 @@ namespace QualityOfLife
             if (Directory.GetFileSystemEntries(from).Length == 0) Directory.Delete(from);
         }
 
+        /// <summary>Commande de test "sandbox 7 payload" (mode : default, blind, mainframe, payload).</summary>
+        private static void StartTestGame(string args, bool quiet)
+        {
+            var parts = args.Trim().Split(' ');
+            string m = parts.Length > 1 ? parts[1].ToLowerInvariant() : "default";
+            string mode = m == "payload" ? Sandbox.ModePayload : m == "mainframe" ? Sandbox.ModeMainframe
+                : m == "blind" ? Sandbox.ModeBlind : Sandbox.ModeDefault;
+            Sandbox.Start(int.Parse(parts[0]), mode);
+            Sandbox.Quiet = quiet && Sandbox.Active;
+        }
+
         private void Update()
         {
             if (!loggedUpdate)
@@ -110,7 +121,8 @@ namespace QualityOfLife
                     if (cmd == "screenshot" || cmd == "") fileRequest = true;
                     else if (cmd == "panel") Features.Safe("cmd panel", SettingsPanel.Toggle);
                     else if (cmd == "sandbox") Features.Safe("cmd sandbox", SandboxDialog.Open);
-                    else if (cmd.StartsWith("sandbox ")) Features.Safe("cmd sandbox n", () => Sandbox.Start(int.Parse(cmd.Substring(8))));
+                    else if (cmd.StartsWith("sandbox ")) Features.Safe("cmd sandbox n", () => StartTestGame(cmd.Substring(8), false));
+                    else if (cmd.StartsWith("quietsandbox ")) Features.Safe("cmd quiet sandbox", () => StartTestGame(cmd.Substring(13), true));
                     else if (cmd == "endgame") Features.Safe("cmd endgame", Sandbox.EndGameNow);
                     else if (cmd == "playmenu") Features.Safe("cmd playmenu", () => Mindnight.Matchmaking.Instance?.OpenMatchingSelector());
                     else if (cmd.StartsWith("popup ")) Features.Safe("cmd popup", () => NotesPopup.Open(Game.PM.GuyArray[int.Parse(cmd.Substring(6))]));

@@ -21,7 +21,7 @@ namespace Payload
         public const string OnText = PayloadGame.Prefix + "Game mode set to Payload: MAINFRAME + the Payload role. Every player needs the Payload mod.";
         public const string OffText = PayloadGame.Prefix + "Payload mode is off.";
         private const string Label = "Payload";
-        private const string Description = "MAINFRAME with the Payload role (every player needs the Payload mod)";
+        private const string Description = "MAINFRAME with the Payload role, 7+ players (every player needs the Payload mod)";
 
         /// <summary>Lobby ou l'hote a choisi Payload (null : pas de Payload).</summary>
         public static string LobbyId;

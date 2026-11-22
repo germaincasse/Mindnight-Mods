@@ -33,7 +33,7 @@ The launcher is built from the source code in this repository (`Launcher/`), not
 
 It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%LOCALAPPDATA%`. You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
 
-## QualityOfLife
+## Quality Of Life
 
 Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (numbers, hammer, flags, node pips, timestamps, text size, timer) and the login fix can be changed there, all on one screen.
 

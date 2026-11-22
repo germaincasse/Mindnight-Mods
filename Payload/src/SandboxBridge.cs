@@ -9,9 +9,9 @@ using UnityEngine;
 namespace Payload
 {
     /// <summary>
-    /// Partie de test hors ligne de QualityOfLife (si ce mod est installe) : on lui demande une partie MAINFRAME,
-    /// et nos bots y jouent l'Admin et le Scriptie (l'Admin te choisit comme Payload). Tout passe par reflexion :
-    /// le mod Payload fonctionne aussi sans QualityOfLife.
+    /// Partie de test hors ligne de QualityOfLife (si ce mod est installe) : on lui signale que le mode PAYLOAD
+    /// existe, et quand il est choisi, nos bots y jouent l'Admin et le Scriptie (l'Admin te choisit comme Payload).
+    /// Tout passe par reflexion : le mod Payload fonctionne aussi sans QualityOfLife.
     /// </summary>
     internal static class SandboxBridge
     {
@@ -22,6 +22,8 @@ namespace Payload
         private static readonly System.Random rng = new System.Random();
 
         public static bool Active => bridge != null && Get<bool>("Active");
+        /// <summary>Partie de test lancee en mode PAYLOAD.</summary>
+        public static bool PayloadSelected => bridge != null && Get<bool>("PayloadSelected");
 
         /// <summary>Cherche QualityOfLife quelques fois apres le lancement (ordre de chargement des mods inconnu).</summary>
         public static void Tick()
@@ -31,9 +33,9 @@ namespace Payload
             nextAttempt = Time.unscaledTime + 2f;
             bridge = AccessTools.TypeByName("QualityOfLife.SandboxBridge");
             if (bridge == null) return;
-            bridge.GetField("MainframeRequested", BindingFlags.Public | BindingFlags.Static)?.SetValue(null, true);
+            bridge.GetField("PayloadAvailable", BindingFlags.Public | BindingFlags.Static)?.SetValue(null, true);
             requested = true;
-            Plugin.Log.LogInfo("Payload: QualityOfLife found, its offline test games will be MAINFRAME games with the Payload role.");
+            Plugin.Log.LogInfo("Payload: QualityOfLife found, its offline test game offers the PAYLOAD mode.");
         }
 
         private static T Get<T>(string property)
@@ -54,7 +56,8 @@ namespace Payload
             int[] bots = Get<int[]>("Bots") ?? new int[0];
             var agents = bots.Where(b => !hackers.Contains(b)).ToList();
             int admin = agents.Count > 0 ? agents[rng.Next(agents.Count)] : -1;
-            int scriptie = hackers.Length > 0 ? hackers[rng.Next(hackers.Length)] : -1;
+            // comme en vraie partie : pas de Scriptie en dessous de 7 joueurs
+            int scriptie = hackers.Length > 0 && bots.Length + 1 >= PayloadGame.MinPlayers ? hackers[rng.Next(hackers.Length)] : -1;
             Plugin.Log.LogInfo($"Payload (test game): Admin = slot {admin}, Scriptie = slot {scriptie}, Payload = you (slot {local}).");
 
             float t0 = Time.time;
@@ -77,6 +80,6 @@ namespace Payload
             if (first != local) BotChat(first, PayloadGame.ReadyText());
         }
 
-        private static bool Running(PlayManager pm) => Active && PlayManager.Instance == pm;
+        private static bool Running(PlayManager pm) => PayloadSelected && PlayManager.Instance == pm;
     }
 }

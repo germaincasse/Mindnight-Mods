@@ -6,14 +6,19 @@ using UnityEngine.UI;
 
 namespace QualityOfLife
 {
-    /// <summary>Fenetre de confirmation de la partie de test, avec le choix du nombre de joueurs.</summary>
+    /// <summary>Fenetre de confirmation de la partie de test : mode de jeu et nombre de joueurs.</summary>
     internal static class SandboxDialog
     {
         private static RectTransform blocker;
         private static Button start;
         private static Text warning;
         private static readonly Dictionary<int, Image> countBgs = new Dictionary<int, Image>();
+        private static readonly Dictionary<int, Button> countButtons = new Dictionary<int, Button>();
+        private static readonly Dictionary<string, Image> modeBgs = new Dictionary<string, Image>();
+        private static GameObject payloadMode;
+        private static Text modeHint;
         private static int players = 7;
+        private static string mode = Sandbox.ModeDefault;
 
         public static bool IsOpen => blocker != null && blocker.gameObject.activeSelf;
 
@@ -23,6 +28,9 @@ namespace QualityOfLife
             bool can = Sandbox.CanStart;
             start.interactable = can;
             warning.text = can ? "" : "Only available from the main menu, outside of a game.";
+            if (payloadMode != null) payloadMode.SetActive(SandboxBridge.PayloadAvailable);
+            if (mode == Sandbox.ModePayload && !SandboxBridge.PayloadAvailable) mode = Sandbox.ModeDefault;
+            SelectMode(mode);
             SelectCount(players);
             blocker.gameObject.SetActive(true);
             blocker.SetAsLastSibling();
@@ -35,9 +43,27 @@ namespace QualityOfLife
 
         private static void SelectCount(int n)
         {
+            if (mode == Sandbox.ModePayload && n < Sandbox.PayloadMinPlayers) n = Sandbox.PayloadMinPlayers;
             players = n;
             foreach (var kv in countBgs)
-                if (kv.Value != null) kv.Value.color = kv.Key == n ? Theme.Hex("#3DD13D") : Theme.TabIdle;
+            {
+                if (kv.Value == null) continue;
+                bool allowed = mode != Sandbox.ModePayload || kv.Key >= Sandbox.PayloadMinPlayers;
+                kv.Value.color = kv.Key == n ? Theme.Hex("#3DD13D") : allowed ? Theme.TabIdle : Theme.Hex("#0E0E0E");
+                if (countButtons.TryGetValue(kv.Key, out var b) && b != null) b.interactable = allowed;
+            }
+        }
+
+        private static void SelectMode(string m)
+        {
+            mode = m;
+            foreach (var kv in modeBgs)
+                if (kv.Value != null) kv.Value.color = kv.Key == m ? Theme.Hex("#3DD13D") : Theme.TabIdle;
+            if (modeHint != null)
+                modeHint.text = m == Sandbox.ModePayload ? "MAINFRAME + the Payload role. The Scriptie only exists from 7 players."
+                    : m == Sandbox.ModeMainframe ? "Admin, Nuker and Scriptie roles (Scriptie from 7 players)."
+                    : m == Sandbox.ModeBlind ? "The hackers don't know each other." : "The classic MINDNIGHT game.";
+            SelectCount(players);
         }
 
         private static void Build()
@@ -51,7 +77,7 @@ namespace QualityOfLife
             dimBtn.onClick.AddListener(Close);
 
             var panelImg = UIKit.Image(blocker, "Panel", PixelArt.PanelFrame(), Color.white, true);
-            var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560, 400));
+            var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(700, 400));
             var vl = panel.gameObject.AddComponent<VerticalLayoutGroup>();
             vl.padding = new RectOffset(32, 32, 24, 24);
             vl.spacing = 10;
@@ -67,6 +93,26 @@ namespace QualityOfLife
 
             Line(panel, "OFFLINE TEST GAME", 44, Theme.White, 48);
             Line(panel, "A fake local game to try " + ModInfo.Name + ". You are disconnected from the MINDNIGHT server while it runs, and reconnected when you leave it. F9 ends the game.", 22, Theme.TextGray, 84);
+            Line(panel, "GAME MODE", 26, Theme.White, 30);
+            var modes = UIKit.Rect("Modes", panel);
+            modes.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
+            var ml = modes.gameObject.AddComponent<HorizontalLayoutGroup>();
+            ml.spacing = 8;
+            ml.childAlignment = TextAnchor.MiddleCenter;
+            ml.childControlWidth = true;
+            ml.childControlHeight = true;
+            ml.childForceExpandWidth = true;
+            ml.childForceExpandHeight = true;
+            modeBgs.Clear();
+            foreach (var m in new[] { Sandbox.ModeDefault, Sandbox.ModeBlind, Sandbox.ModeMainframe, Sandbox.ModePayload })
+            {
+                string mm = m;
+                var b = UIKit.FlatButton(modes, "Mode_" + m, m, 19, Theme.TabIdle, Theme.White, () => SelectMode(mm));
+                modeBgs[m] = (Image)b.targetGraphic;
+                if (m == Sandbox.ModePayload) payloadMode = b.gameObject;
+            }
+            modeHint = Line(panel, "", 18, Theme.TextGray, 22);
+
             Line(panel, "PLAYERS", 26, Theme.White, 30);
 
             var counts = UIKit.Rect("Counts", panel);
@@ -79,11 +125,13 @@ namespace QualityOfLife
             hl.childForceExpandWidth = true;
             hl.childForceExpandHeight = true;
             countBgs.Clear();
+            countButtons.Clear();
             for (int n = Sandbox.MinPlayers; n <= Sandbox.MaxPlayers; n++)
             {
                 int count = n;
                 var b = UIKit.FlatButton(counts, "P" + n, n + "P", 26, Theme.TabIdle, Theme.White, () => SelectCount(count));
                 countBgs[n] = (Image)b.targetGraphic;
+                countButtons[n] = b;
             }
 
             warning = Line(panel, "", 20, Theme.Hex("#E6BE28"), 26);
@@ -99,7 +147,7 @@ namespace QualityOfLife
             start = UIKit.GameButton(buttons, "Start", "START", 30, () =>
             {
                 Close();
-                Sandbox.Start(players);
+                Sandbox.Start(players, mode);
             });
             UIKit.GameButton(buttons, "Cancel", "CANCEL", 30, Close);
 

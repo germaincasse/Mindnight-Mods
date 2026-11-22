@@ -26,6 +26,11 @@ namespace QualityOfLife
 
         public static bool Active;
 
+        // Modes proposes dans la fenetre de la partie de test (PAYLOAD : seulement avec le mod Payload, 7 joueurs et plus)
+        public const string ModeDefault = "DEFAULT", ModeBlind = "BLIND HACKER", ModeMainframe = "MAINFRAME", ModePayload = "PAYLOAD";
+        public const int PayloadMinPlayers = 7;
+        public static string Mode = ModeDefault;
+
         // Comme en vraie partie : le premier proposeur est le siege 0 (en haut a gauche), notre place est tiree au hasard.
         private const int FirstSlot = 0;
         private static int LocalSlot;
@@ -41,8 +46,10 @@ namespace QualityOfLife
             && NetworkManager.Instance.CurrentState != NetworkState.InGame;
 
         /// <summary>Lance la partie de test (passer par SandboxDialog pour la confirmation).</summary>
-        public static void Start(int playerCount)
+        public static void Start(int playerCount, string mode = ModeDefault)
         {
+            Mode = mode == ModePayload && !SandboxBridge.PayloadAvailable ? ModeMainframe : mode;
+            if (Mode == ModePayload) playerCount = Mathf.Max(playerCount, PayloadMinPlayers);
             if (!CanStart)
             {
                 Toast.Show("The offline test game can only be started from the main menu.");
@@ -54,7 +61,7 @@ namespace QualityOfLife
             startedAt = Time.time;
             pending.Clear();
             SettingsPanel.Close();
-            Plugin.Log.LogInfo($"Sandbox: starting an offline test game with {players} players (nothing is sent to the server).");
+            Plugin.Log.LogInfo($"Sandbox: starting an offline {Mode} test game with {players} players (nothing is sent to the server).");
             NetworkManager.Instance.Close();
             Plugin.Instance.StartCoroutine(Run());
         }
@@ -68,6 +75,7 @@ namespace QualityOfLife
         {
             if (!Active) return;
             Active = false;
+            Quiet = false;
             pending.Clear();
             if (NetworkManager.Instance != null) NetworkManager.Instance.Close();
             Plugin.Log.LogInfo("Sandbox: ended, the game will reconnect normally.");
@@ -183,8 +191,12 @@ namespace QualityOfLife
         private static readonly string[] SecuredLines = { "clean node, nice", "ez", "told you", "good team" };
         private static readonly string[] HackedLines = { "it wasn't me!!", "{p}?", "who hacked", "I knew it", "wow" };
 
+        /// <summary>Test : les bots ne bavardent pas (les messages des autres mods, ex. Payload, passent toujours).</summary>
+        internal static bool Quiet;
+
         private static void BotSays(string[] lines, int exclude = -1)
         {
+            if (Quiet) return;
             int who = Bot(exclude);
             string line = lines[rng.Next(lines.Length)].Replace("{p}", names[Bot(who)]);
             Chat(who, line);
@@ -245,7 +257,8 @@ namespace QualityOfLife
                 Options = new GameOptions
                 {
                     MaxPlayers = n, HammerEnabled = true, SkipTalkingPhaseEnabled = true,
-                    GameMode = SandboxBridge.MainframeRequested ? GameMode.Mainframe : GameMode.Default,
+                    GameMode = Mode == ModeBlind ? GameMode.BlindHacker
+                        : Mode == ModeMainframe || Mode == ModePayload ? GameMode.Mainframe : GameMode.Default,
                 },
                 VoiceChat = false,
             });
@@ -482,10 +495,12 @@ namespace QualityOfLife
     /// </summary>
     public static class SandboxBridge
     {
-        /// <summary>Un autre mod demande que la partie de test soit en mode MAINFRAME.</summary>
-        public static bool MainframeRequested;
+        /// <summary>Le mod Payload est charge : la fenetre de la partie de test propose le mode PAYLOAD.</summary>
+        public static bool PayloadAvailable;
 
         public static bool Active => Sandbox.Active;
+        /// <summary>Partie de test lancee en mode PAYLOAD.</summary>
+        public static bool PayloadSelected => Sandbox.Active && Sandbox.Mode == Sandbox.ModePayload;
         public static int LocalSlot => Sandbox.LocalSeat;
         public static int FirstSlot => Sandbox.FirstSeat;
         public static int[] Hackers => Sandbox.HackerSeats;

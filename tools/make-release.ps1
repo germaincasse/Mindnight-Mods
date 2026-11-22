@@ -52,7 +52,7 @@ $manifest = [ordered]@{
     obsolete = @("Dossier/Dossier.dll")
     mods     = @(
         [ordered]@{
-            id = "QualityOfLife"; name = "QualityOfLife"; author = "Plimpton"; version = $modVersion
+            id = "QualityOfLife"; name = "Quality Of Life"; author = "Plimpton"; version = $modVersion
             file = "QualityOfLife.dll"; folder = "QualityOfLife"; sha256 = (Sha (Join-Path $dist "QualityOfLife.dll"))
             description = "Notes, tags, hammer, flags, chat tools"
             changes = $Changes

@@ -30,6 +30,8 @@ namespace Payload
         public const string Prefix = "[PAYLOAD] ";
         /// <summary>Relance de la distribution (tape tel quel, ou "/payload"). Sans effet si elle a reussi.</summary>
         public const string RetryCommand = "!payload";
+        /// <summary>Le Scriptie n'existe qu'a partir de 7 joueurs en MAINFRAME : en dessous, pas de Payload.</summary>
+        public const int MinPlayers = 7;
 
         public enum Kind : byte { Nothing = 0, Admin = 1, Scriptie = 2, PayloadReady = 3, PayloadMissing = 4 }
 
@@ -49,8 +51,10 @@ namespace Payload
             pm != null && pm.GameSession?.Options != null && pm.GameSession.Options.GameMode == GameMode.Mainframe
             && LastMatchType == MatchType.Custom;
 
-        /// <summary>Lobby en mode "Payload" (choisi par l'hote), ou partie de test de QualityOfLife.</summary>
-        private static bool Applies(PlayManager pm) => MainframeCustom(pm) && (PayloadLobby.On || SandboxBridge.Active);
+        /// <summary>Lobby en mode "Payload" (choisi par l'hote), ou partie de test de QualityOfLife en mode PAYLOAD.</summary>
+        private static bool Applies(PlayManager pm) => MainframeCustom(pm) && (PayloadLobby.On || SandboxBridge.PayloadSelected);
+
+        private static bool EnoughPlayers(PlayManager pm) => pm.GuysList.Count >= MinPlayers;
 
         private static string KeyOf(PlayManager pm) =>
             pm.GameSession.Map + "|" + string.Join("|", pm.GuysList.OrderBy(g => g.Slot).Select(g => g.Slot + ":" + g.Username).ToArray());
@@ -61,6 +65,13 @@ namespace Payload
         {
             var pm = PlayManager.Instance;
             if (!Applies(pm)) { active = false; return; }
+            if (!EnoughPlayers(pm))
+            {
+                // pas de Scriptie en dessous de 7 joueurs : partie MAINFRAME normale, le joueur 1 le dit
+                active = false;
+                Plugin.Instance.StartCoroutine(TooFewPlayers(pm));
+                return;
+            }
             string key = KeyOf(pm);
             uiShown = false;
             if (active && key == gameKey)
@@ -73,8 +84,15 @@ namespace Payload
             gameKey = key;
             chosenPayload = -1;
             StartExchange(pm);
-            if (SandboxBridge.Active) Plugin.Instance.StartCoroutine(SandboxBridge.PlayBots(pm));
+            if (SandboxBridge.PayloadSelected) Plugin.Instance.StartCoroutine(SandboxBridge.PlayBots(pm));
             Plugin.Log.LogInfo("Payload: Payload game, starting the exchange.");
+        }
+
+        private static IEnumerator TooFewPlayers(PlayManager pm)
+        {
+            yield return new WaitForSeconds(1.5f);
+            if (PlayManager.Instance != pm || pm.localGuy == null || pm.localGuy.Slot != pm.GameSession.FirstPlayer) yield break;
+            yield return Send(Prefix + "Payload needs at least " + MinPlayers + " players (no Scriptie below " + MinPlayers + "). This is a regular MAINFRAME game.");
         }
 
         private static void StartExchange(PlayManager pm)
@@ -93,7 +111,7 @@ namespace Payload
         private static void Retry()
         {
             var pm = PlayManager.Instance;
-            if (!MainframeCustom(pm) || (active && ackOk) || Time.time - lastStart < 8f) return;
+            if (!MainframeCustom(pm) || !EnoughPlayers(pm) || (active && ackOk) || Time.time - lastStart < 8f) return;
             if (!active)
             {
                 // ce joueur avait rate l'annonce du lobby : il rejoint la distribution

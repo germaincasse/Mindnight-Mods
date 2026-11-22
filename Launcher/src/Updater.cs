@@ -31,7 +31,7 @@ namespace MindnightModsLauncher
         {
             new ModEntry
             {
-                Id = "QualityOfLife", Name = "QualityOfLife", Author = "Plimpton",
+                Id = "QualityOfLife", Name = "Quality Of Life", Author = "Plimpton",
                 File = "QualityOfLife.dll", Folder = "QualityOfLife",
                 Description = "Notes, tags, hammer, flags, chat tools",
             },
@@ -247,24 +247,27 @@ namespace MindnightModsLauncher
             }
         }
 
-        private static string bundledVersion;
+        private static readonly Dictionary<string, string> bundledVersions = new Dictionary<string, string>();
 
-        /// <summary>Version du mod embarque dans le launcher, ou null s'il n'y en a pas.</summary>
+        /// <summary>Version du mod embarque dans le launcher (une par mod), ou null s'il n'y en a pas.</summary>
         public static string BundledModVersion(ModEntry mod)
         {
-            if (bundledVersion != null) return bundledVersion.Length == 0 ? null : bundledVersion;
-            bundledVersion = "";
+            if (bundledVersions.TryGetValue(mod.Id, out var known)) return known.Length == 0 ? null : known;
+            string version = "";
             var dll = Resource("bundle." + mod.File);
-            if (dll == null) return null;
-            string tmp = Path.Combine(Path.GetTempPath(), "MindnightModsLauncher_" + mod.File);
-            try
+            if (dll != null)
             {
-                File.WriteAllBytes(tmp, dll);
-                bundledVersion = FileVersionInfo.GetVersionInfo(tmp).FileVersion ?? "";
+                string tmp = Path.Combine(Path.GetTempPath(), "MindnightModsLauncher_" + mod.File);
+                try
+                {
+                    File.WriteAllBytes(tmp, dll);
+                    version = FileVersionInfo.GetVersionInfo(tmp).FileVersion ?? "";
+                }
+                catch { }
+                finally { try { File.Delete(tmp); } catch { } }
             }
-            catch { }
-            finally { try { File.Delete(tmp); } catch { } }
-            return bundledVersion.Length == 0 ? null : bundledVersion;
+            bundledVersions[mod.Id] = version;
+            return version.Length == 0 ? null : version;
         }
 
         public static bool IsOlder(string installed, string other) =>
