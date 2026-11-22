@@ -198,38 +198,142 @@ namespace QualityOfLife
         /// <summary>Test : les bots ne bavardent pas (les messages des autres mods, ex. Payload, passent toujours).</summary>
         internal static bool Quiet;
 
+        // Memes de la communaute MINDNIGHT
+        private static readonly string[] DeduceMeme = { "passed on props", "and votign patterns", "I have deduced that Braetonix", "is agent", "my level is 30 rank 23" };
+        private const string QuietMeme = "stop saying i'm quiet, i'm not quiet I just don't talk";
+        private static bool deduceSaid;
+
         private static void BotSays(string[] lines, int exclude = -1)
         {
             if (Quiet) return;
             int who = Bot(exclude);
-            string line = lines[rng.Next(lines.Length)].Replace("{p}", names[Bot(who)]);
-            Chat(who, line);
+            int target = Bot(who);
+            string template = lines[rng.Next(lines.Length)];
+            Chat(who, template.Replace("{p}", names[target]));
+            // "X you're quiet" : X (si c'est un bot) repond le meme
+            if (template == "{p} you're quiet" && target != LocalSlot)
+                Plugin.Instance.StartCoroutine(SayLater(target, Rand(1.5f, 2.5f), QuietMeme));
         }
 
-        /// <summary>Equipe proposee par un bot : lui-meme, puis des joueurs au hasard (un hacker glisse un complice si possible).</summary>
-        private static int[] BotTeam(int proposer, int size)
+        private static IEnumerator SayLater(int slot, float delay, params string[] lines)
+        {
+            yield return Wait(delay);
+            foreach (var line in lines)
+            {
+                if (!Alive || Quiet) yield break;
+                Chat(slot, line);
+                yield return Wait(1f); // une seconde entre chaque message
+            }
+        }
+
+        /// <summary>De temps en temps (une fois par partie au plus), un bot sort le meme "passed on props".</summary>
+        private static void MaybeDeduceMeme(int node)
+        {
+            if (Quiet || deduceSaid || node < 2 || !Chance(node >= 4 ? 0.6 : 0.3)) return;
+            deduceSaid = true;
+            Plugin.Instance.StartCoroutine(SayLater(Bot(), Rand(1f, 4f), DeduceMeme));
+        }
+
+        // ---- ce que savent les bots
+
+        /// <summary>Soupcon public : +1 par noeud hacke ou le joueur etait, -0,4 par noeud securise.</summary>
+        private static readonly Dictionary<int, float> suspicion = new Dictionary<int, float>();
+        /// <summary>Combien de fois un joueur a refuse une equipe avec un hacker (le Nuker s'en sert pour trouver l'Admin).</summary>
+        private static readonly Dictionary<int, int> refusedHackerTeams = new Dictionary<int, int>();
+
+        private static float Sus(int slot) => suspicion.TryGetValue(slot, out var v) ? v : 0f;
+        private static bool IsHacker(int slot) => hackers.Contains(slot);
+
+        /// <summary>Hackers connus d'un joueur, selon son role et le mode de jeu.</summary>
+        private static HashSet<int> KnownHackers(int slot)
+        {
+            var set = new HashSet<int>();
+            if (slot == adminSeat) { foreach (int h in hackers) set.Add(h); return set; }
+            if (!IsHacker(slot)) return set;
+            set.Add(slot);
+            if (Mode == ModeBlind || slot == scriptieSeat) return set; // seuls, ils ne connaissent personne
+            foreach (int h in hackers) if (h != scriptieSeat) set.Add(h);
+            return set;
+        }
+
+        /// <summary>
+        /// Equipe proposee par un bot, selon son role : l'Admin ne prend que des agents, un hacker se met dedans
+        /// (avec un complice si le noeud demande 2 hacks) et complete avec des joueurs qui ont l'air surs,
+        /// un agent prend lui-meme et les joueurs les moins suspects.
+        /// </summary>
+        private static int[] BotTeam(int proposer, int size, int hacksNeeded = 1)
         {
             var team = new List<int> { proposer };
-            var others = Enumerable.Range(0, players).Where(s => s != proposer).OrderBy(_ => rng.Next()).ToList();
-            if (hackers.Contains(proposer) && Chance(0.5))
+            var others = Enumerable.Range(0, players).Where(s => s != proposer).ToList();
+            if (proposer == adminSeat)
             {
-                int mate = others.FirstOrDefault(s => hackers.Contains(s) && s != proposer);
-                if (others.Contains(mate) && hackers.Contains(mate)) { team.Add(mate); others.Remove(mate); }
+                team.AddRange(others.Where(s => !IsHacker(s)).OrderBy(s => Sus(s) + Rand(0f, 0.6f)).Take(size - 1));
             }
-            foreach (int s in others)
+            else if (IsHacker(proposer))
             {
-                if (team.Count >= size) break;
-                team.Add(s);
+                var known = KnownHackers(proposer);
+                if (hacksNeeded >= 2)
+                {
+                    var mates = known.Where(h => h != proposer).ToList();
+                    if (mates.Count > 0) team.Add(mates[rng.Next(mates.Count)]);
+                }
+                team.AddRange(others.Where(s => !team.Contains(s) && !known.Contains(s)).OrderBy(s => Sus(s) + Rand(0f, 0.8f)).Take(size - team.Count));
             }
+            else
+            {
+                team.AddRange(others.OrderBy(s => Sus(s) + Rand(0f, 0.5f)).Take(size - 1));
+            }
+            // pas assez de candidats (rare) : on complete avec les moins suspects
+            if (team.Count < size) team.AddRange(others.Where(s => !team.Contains(s)).OrderBy(s => Sus(s)).Take(size - team.Count));
             return team.Take(size).ToArray();
         }
 
+        /// <summary>Vote d'un bot : l'Admin refuse toute equipe avec un hacker, un hacker veut un des siens dedans,
+        /// un agent refuse les joueurs passes par un noeud hacke. Le hammer est toujours accepte.</summary>
         private static bool BotVote(int bot, int[] team, bool hammer)
         {
             if (hammer) return true;
-            bool hackerOnTeam = team.Any(s => hackers.Contains(s));
-            if (hackers.Contains(bot)) return hackerOnTeam || Chance(0.3);
-            return team.Contains(bot) ? Chance(0.85) : Chance(0.5);
+            if (bot == adminSeat) return !team.Any(IsHacker);
+            if (IsHacker(bot))
+            {
+                var known = KnownHackers(bot);
+                return team.Any(known.Contains) || Chance(0.25);
+            }
+            if (team.Max(s => Sus(s)) >= 1f) return Chance(0.15);
+            return team.Contains(bot) ? Chance(0.9) : Chance(0.65);
+        }
+
+        // ---- skins
+
+        /// <summary>Skin equipe par le joueur.</summary>
+        private static string LocalSkin()
+        {
+            try
+            {
+                var item = AccountControl.Instance != null ? AccountControl.Instance.GetCurrentSkin() : null;
+                if (item != null && !string.IsNullOrEmpty(item.InternalName)) return item.InternalName;
+            }
+            catch { }
+            return "skin_default";
+        }
+
+        /// <summary>Skins que le joueur possede (les bots en portent un au hasard).</summary>
+        private static List<string> OwnedSkins()
+        {
+            var list = new List<string>();
+            try
+            {
+                var ac = AccountControl.Instance;
+                var claimed = ac.Stats.ClaimedItems ?? new int[0];
+                foreach (var item in ac.SkinDataList.Items)
+                {
+                    if (item == null || string.IsNullOrEmpty(item.InternalName)) continue;
+                    if (claimed.Contains(item.DatabaseAttributes.ItemId) || item.InternalName == "skin_default") list.Add(item.InternalName);
+                }
+            }
+            catch { }
+            if (list.Count == 0) list.Add("skin_default");
+            return list;
         }
 
         private static IEnumerator Run()
@@ -256,6 +360,10 @@ namespace QualityOfLife
             var sizes = MissionSizes(n);
             var minHacks = new[] { 1, 1, 1, n >= 7 ? 2 : 1, 1 };
             int first = FirstSlot;
+            suspicion.Clear();
+            refusedHackerTeams.Clear();
+            deduceSaid = false;
+            var skins = OwnedSkins();
 
             Inject(new GameFoundPacket
             {
@@ -286,7 +394,7 @@ namespace QualityOfLife
                     Username = names[i],
                     Female = i % 2 == 1,
                     IsLocal = i == LocalSlot,
-                    Skin = "skin_default",
+                    Skin = i == LocalSlot ? LocalSkin() : skins[rng.Next(skins.Count)],
                 });
             }
 
@@ -334,6 +442,7 @@ namespace QualityOfLife
                 if (!localSkip) BotSays(TalkLines);
                 yield return Wait(Rand(3f, 5f), () => localSkip);
                 if (!localSkip) BotSays(TalkLines);
+                if (!localSkip) MaybeDeduceMeme(node);
                 yield return Wait(talk, () => localSkip);
                 if (!Alive) yield break;
                 Inject(new TalkPhaseEndPacket());
@@ -360,12 +469,12 @@ namespace QualityOfLife
                         passed = !localSubmitted ? !hammer : localPassed && !hammer;
                         team = localSubmitted && !localPassed && localTeam != null && localTeam.Length == sizes[node - 1]
                             ? localTeam
-                            : BotTeam(LocalSlot, sizes[node - 1]);
+                            : BotTeam(LocalSlot, sizes[node - 1], minHacks[node - 1]);
                     }
                     else
                     {
                         passed = !hammer && Chance(0.12);
-                        team = BotTeam(proposer, sizes[node - 1]);
+                        team = BotTeam(proposer, sizes[node - 1], minHacks[node - 1]);
                         if (!passed)
                         {
                             // selection visible petit a petit, comme un vrai joueur
@@ -406,6 +515,9 @@ namespace QualityOfLife
                     yield return Wait(1f);
                     if (!Alive) yield break;
                     votes[LocalSlot] = localVote != 2;
+                    if (team.Any(IsHacker))
+                        foreach (var kv in votes)
+                            if (!kv.Value) refusedHackerTeams[kv.Key] = (refusedHackerTeams.TryGetValue(kv.Key, out var r) ? r : 0) + 1;
 
                     var votesFor = votes.Where(kv => kv.Value).Select(kv => kv.Key).OrderBy(s => s).ToArray();
                     var votesAgainst = votes.Where(kv => !kv.Value).Select(kv => kv.Key).OrderBy(s => s).ToArray();
@@ -425,11 +537,14 @@ namespace QualityOfLife
                 if (localOnTeam) yield return Wait(20f, () => localMission != 0);
                 else yield return Wait(Rand(3f, 5f));
                 if (!Alive) yield break;
-                int hacks = team.Count(s => hackers.Contains(s) && Chance(0.75));
+                // les hackers hackent tous les noeuds, sauf de temps en temps un noeud a 2 joueurs (pour gagner la confiance)
+                int hacks = team.Count(s => IsHacker(s) && s != LocalSlot && !(team.Length == 2 && Chance(0.35)));
                 if (localMission == 2) hacks++;
                 bool failed = hacks >= minHacks[node - 1];
                 Inject(new MissionPhaseEndPacket { Mission = node, Failed = failed, NumHacks = hacks, Proposer = proposer });
                 if (failed) hacked++; else secured++;
+                foreach (int m in team) suspicion[m] = Sus(m) + (failed ? 1f : -0.4f);
+                lastNode = node;
                 proposer = (proposer + 1) % n;
 
                 yield return Wait(Rand(4f, 5f));
@@ -440,8 +555,31 @@ namespace QualityOfLife
             }
 
             yield return Wait(1.5f);
-            if (Alive) EndGame(hacked >= 3);
+            if (!Alive) yield break;
+            if (secured >= 3 && (Mode == ModeMainframe || Mode == ModePayload) && nukerSeat >= 0)
+            {
+                // MAINFRAME : les agents ont gagne, le Nuker a une chance de trouver l'Admin
+                var nukeable = Enumerable.Range(0, players).Where(s => !IsHacker(s)).ToArray();
+                Inject(new NukePhaseStartPacket { Nuker = nukerSeat, Amount = 1, Duration = 30000, Nukeable = nukeable, NodeNumber = lastNode });
+                yield return Wait(Rand(4f, 7f));
+                if (!Alive) yield break;
+                // plutot celui qui a le plus refuse les equipes avec un hacker (c'est ce que ferait l'Admin)
+                int target = Chance(0.7)
+                    ? nukeable.OrderByDescending(s => refusedHackerTeams.TryGetValue(s, out var r) ? r : 0).ThenBy(_ => rng.Next()).First()
+                    : nukeable[rng.Next(nukeable.Length)];
+                Inject(new NukeUpdateSelectPacket { Slots = new[] { target }, Submit = false });
+                yield return Wait(2f);
+                if (!Alive) yield break;
+                Inject(new NukePhaseEndPacket { Nuker = nukerSeat, SelectedAgent = target, NodeNumber = lastNode });
+                Plugin.Log.LogInfo($"Sandbox nuke: {names[nukerSeat]} nuked {names[target]} ({(target == adminSeat ? "the Admin" : "not the Admin")}).");
+                yield return Wait(3f);
+                if (Alive) EndGame(target == adminSeat);
+                yield break;
+            }
+            EndGame(hacked >= 3);
         }
+
+        private static int lastNode = 1;
 
         private static readonly string[] BotCountries =
         {

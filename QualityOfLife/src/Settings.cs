@@ -51,6 +51,7 @@ namespace QualityOfLife
         public static ConfigEntry<float> ChatWidth;
         public static ConfigEntry<float> ChatHeight;
         public static ConfigEntry<bool> GameTimer;
+        public static ConfigEntry<bool> GameModeBadge;
         public static ConfigEntry<bool> ModPauseMenu;
         public static ConfigEntry<bool> HammerIcon;
         public static ConfigEntry<bool> CountryFlags;
@@ -73,6 +74,7 @@ namespace QualityOfLife
             ChatTextSize = AddSlider(cfg, CatChat, "Chat", "TextSize", 100, 80, 200, 5, "%", "CHAT TEXT SIZE", "Size of the chat messages");
 
             GameTimer = Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration");
+            GameModeBadge = Add(cfg, CatGame, "Game", "ModeBadge", true, "GAME MODE", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD)");
 
             AuthFix = Add(cfg, CatGame, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
 

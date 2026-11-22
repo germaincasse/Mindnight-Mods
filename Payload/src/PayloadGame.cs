@@ -61,6 +61,9 @@ namespace Payload
 
         private static bool EnoughPlayers(PlayManager pm) => pm.GuysList.Count >= MinPlayers;
 
+        /// <summary>Partie Payload en cours (pour PayloadApi).</summary>
+        public static bool IsPayloadGame => active && PlayManager.Instance != null;
+
         private static string KeyOf(PlayManager pm) =>
             pm.GameSession.Map + "|" + string.Join("|", pm.GuysList.OrderBy(g => g.Slot).Select(g => g.Slot + ":" + g.Username).ToArray());
 
