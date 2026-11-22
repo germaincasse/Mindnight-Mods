@@ -33,6 +33,10 @@ The launcher is built from the source code in this repository (`Launcher/`), not
 
 It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%LOCALAPPDATA%`. You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
 
+### macOS and Linux
+
+Download **MindnightMods-MacLinux.zip** from the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases), extract it, and run `bash install.sh` in a terminal. It shows what is installed and what is missing, installs BepInEx and the mods, and tells you the Steam launch option to set once (`./run_bepinex.sh %command%` on Linux / Steam Deck, the full path on macOS). See the README.txt inside for every step.
+
 ## Quality Of Life
 
 Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (numbers, hammer, flags, node pips, timestamps, text size, timer) and the login fix can be changed there, all on one screen.

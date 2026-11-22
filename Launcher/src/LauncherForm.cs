@@ -22,6 +22,8 @@ namespace MindnightModsLauncher
             public Func<bool> Enabled = () => true;
             public Action<Graphics, Widget> Draw;
             public bool Hover, Pressed;
+            /// <summary>Infobulle affichee au survol (texte calcule a l'affichage, peut dependre de l'etat).</summary>
+            public Func<string> Tip;
         }
 
         private class ModRow
@@ -98,6 +100,9 @@ namespace MindnightModsLauncher
                 Rect = new RectangleF(578, 170, 330, 30),
                 Click = ToggleMods,
                 Enabled = () => !busy && gameDir != null,
+                Tip = () => modsEnabled
+                    ? "Untick to play the vanilla game: BepInEx (the mod loader) is turned off, nothing is removed."
+                    : "Tick to turn the mods back on. Anything missing (BepInEx, mods) is installed.",
                 Draw = (g, w) =>
                 {
                     var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
@@ -112,6 +117,7 @@ namespace MindnightModsLauncher
                 Rect = new RectangleF(770, 388, 140, 20),
                 Click = UninstallAll,
                 Enabled = () => !busy && gameDir != null,
+                Tip = () => "Removes BepInEx and every mod from the MINDNIGHT folder. Your exported games in Documents are kept.",
                 Draw = (g, w) =>
                 {
                     var s = Pixel.Measure(g, "[uninstall all]", 16);
@@ -125,6 +131,9 @@ namespace MindnightModsLauncher
                 Rect = new RectangleF(560, 462, 360, 58),
                 Click = Play,
                 Enabled = () => !busy && gameDir != null,
+                Tip = () => modsEnabled
+                    ? "Installs or updates what is missing, then starts MINDNIGHT through Steam. Starting the game from Steam also loads the mods."
+                    : "Starts MINDNIGHT through Steam, without mods (MODS ENABLED is unticked).",
                 Draw = (g, w) =>
                 {
                     bool en = w.Enabled();
@@ -139,6 +148,7 @@ namespace MindnightModsLauncher
             {
                 Rect = new RectangleF(40, 398, 132, 84),
                 Click = () => OpenUrl(Info.KofiUrl),
+                Tip = () => "Like the mods? You can support them on Ko-fi :)",
                 Draw = (g, w) =>
                 {
                     var logo = Pixel.KofiLogo();
@@ -161,6 +171,9 @@ namespace MindnightModsLauncher
                 Rect = new RectangleF(40, 494, 470, 18),
                 Click = ChooseGameDir,
                 Enabled = () => !busy,
+                Tip = () => gameDir == null
+                    ? "MINDNIGHT was not found automatically. Click to pick its folder (the one with MINDNIGHT.exe). In Steam: right-click MINDNIGHT > Manage > Browse local files."
+                    : "MINDNIGHT folder where the mods are installed: " + gameDir + ". Click to pick another one.",
                 Draw = (g, w) =>
                 {
                     string path = gameDir ?? "not found";
@@ -176,6 +189,9 @@ namespace MindnightModsLauncher
             {
                 Rect = new RectangleF(40, 514, 500, 18),
                 Click = () => OpenUrl(Info.RepoUrl),
+                Tip = () => checkedForUpdates && manifest == null
+                    ? "GitHub can't be reached right now: no update check, the launcher installs the mods it carries. Click to open the project page."
+                    : "The launcher updates itself and the mods from GitHub every time it starts. Click to open the project page.",
                 Draw = (g, w) =>
                 {
                     string v = "launcher v" + Info.VersionText + "  ";
@@ -288,8 +304,15 @@ namespace MindnightModsLauncher
             if (manifest != null && !string.IsNullOrEmpty(manifest.Date))
                 Pixel.DrawText(g, "Last release: " + manifest.Date, 14, Pixel.TextDim, 580, 392);
 
-            // Statut + progression
-            Pixel.DrawText(g, status, 18, statusColor, 562, 418);
+            // Statut + progression ; sans message, ce qui n'est pas pret (BepInEx absent, mod pas installe...)
+            string shownStatus = status;
+            Color shownColor = statusColor;
+            if (string.IsNullOrEmpty(status) && !busy)
+            {
+                string problem = Diagnose();
+                if (problem != null) { shownStatus = problem; shownColor = Pixel.Warn; }
+            }
+            Pixel.DrawText(g, shownStatus, 18, shownColor, 562, 418);
             if (progress >= 0f)
             {
                 var bar = new RectangleF(560, 442, 360, 12);
@@ -298,6 +321,57 @@ namespace MindnightModsLauncher
             }
 
             foreach (var w in widgets) w.Draw(g, w);
+            DrawTooltip(g);
+        }
+
+        /// <summary>Ce qui n'est pas pret pour jouer avec les mods (null si tout va bien).</summary>
+        private string Diagnose()
+        {
+            if (gameDir == null || !modsEnabled) return null;
+            try
+            {
+                if (!Updater.BepInExInstalled(gameDir)) return "BepInEx (the mod loader) is not installed yet: click PLAY.";
+                if (!Updater.ModsEnabled(gameDir)) return "The mod loader is turned off: untick and tick MODS ENABLED.";
+                foreach (var m in AllMods())
+                    if (Updater.ModWanted(m) && !File.Exists(Updater.ModPath(gameDir, m)))
+                        return m.Name + " is ticked but not installed yet: click PLAY.";
+            }
+            catch { }
+            return null;
+        }
+
+        private PointF mouse;
+
+        /// <summary>Infobulle du widget survole, pres de la souris, dans la fenetre.</summary>
+        private void DrawTooltip(Graphics g)
+        {
+            Widget hovered = null;
+            foreach (var w in widgets) if (w.Hover && w.Tip != null) hovered = w;
+            string text = hovered?.Tip();
+            if (string.IsNullOrEmpty(text)) return;
+            const float maxW = 320f, pad = 8f, size = 16f;
+            // retour a la ligne mot par mot
+            var lines = new List<string>();
+            string line = "";
+            foreach (var word in text.Split(' '))
+            {
+                string attempt = line.Length == 0 ? word : line + " " + word;
+                if (line.Length > 0 && Pixel.Measure(g, attempt, size).Width > maxW) { lines.Add(line); line = word; }
+                else line = attempt;
+            }
+            if (line.Length > 0) lines.Add(line);
+            float lineH = Pixel.Measure(g, "Ag", size).Height + 2f, boxW = 0f;
+            foreach (var l in lines) boxW = Math.Max(boxW, Pixel.Measure(g, l, size).Width);
+            boxW += pad * 2;
+            float boxH = lines.Count * lineH + pad * 2 - 2f;
+            float x = Math.Min(mouse.X + 14f, W - boxW - 6f), y = mouse.Y + 20f;
+            if (y + boxH > H - 6f) y = mouse.Y - boxH - 8f;
+            Pixel.Fill(g, Color.FromArgb(235, 18, 18, 20), x, y, boxW, boxH);
+            Pixel.Fill(g, Color.FromArgb(255, 90, 90, 90), x, y, boxW, 2);
+            Pixel.Fill(g, Color.FromArgb(255, 90, 90, 90), x, y + boxH - 2, boxW, 2);
+            Pixel.Fill(g, Color.FromArgb(255, 90, 90, 90), x, y, 2, boxH);
+            Pixel.Fill(g, Color.FromArgb(255, 90, 90, 90), x + boxW - 2, y, 2, boxH);
+            for (int i = 0; i < lines.Count; i++) Pixel.DrawText(g, lines[i], size, Pixel.Text, x + pad, y + pad + i * lineH);
         }
 
         // ------------------------------------------------------------------ souris
@@ -315,7 +389,8 @@ namespace MindnightModsLauncher
         protected override void OnMouseMove(MouseEventArgs e)
         {
             var hit = HitTest(e.Location);
-            bool changed = false;
+            mouse = Logical(e.Location);
+            bool changed = hit != null && hit.Tip != null; // l'infobulle suit la souris
             foreach (var w in widgets)
             {
                 bool h = w == hit;
@@ -533,6 +608,7 @@ namespace MindnightModsLauncher
                     Rect = new RectangleF(576, y, 330, 34),
                     Click = () => ToggleMod(row.Entry),
                     Enabled = () => !busy && gameDir != null,
+                    Tip = () => RowTip(row),
                     Draw = (g, wd) =>
                     {
                         var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
@@ -553,6 +629,18 @@ namespace MindnightModsLauncher
         {
             foreach (var m in AllMods()) if (Updater.ModWanted(m)) return true;
             return false;
+        }
+
+        private string RowTip(ModRow row)
+        {
+            string what = row.Entry.Id == "Payload"
+                ? "MAINFRAME game mode with the Payload role. Every player in the lobby needs it; the host picks Payload in GAME MODE."
+                : "Notes and tags on players, hammer, country flags, chat tools, game timer, offline test game...";
+            string where = gameDir != null ? " Installed in BepInEx/plugins/" + (row.Entry.Folder ?? row.Entry.Id) + "." : "";
+            string state = !row.Enabled ? " Unticked: not loaded. Tick to install and load it."
+                : row.Installed == null ? " Ticked but not installed yet: click PLAY to install it."
+                : " Untick to stop loading it.";
+            return what + (row.Installed != null ? where : "") + state;
         }
 
         private void ToggleMod(ModEntry mod)

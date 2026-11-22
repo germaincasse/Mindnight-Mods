@@ -68,8 +68,33 @@ $manifest = [ordered]@{
 $json = $manifest | ConvertTo-Json -Depth 5
 [IO.File]::WriteAllText((Join-Path $dist "manifest.json"), $json, (New-Object Text.UTF8Encoding $false))
 
+# Pack macOS / Linux : install.sh (versions remplies, fins de ligne Unix), mods, BepInEx unix, mode d'emploi
+$unixBep = @("BepInEx_linux_x64_$bepVersion.zip", "BepInEx_macos_universal_$bepVersion.zip")
+foreach ($z in $unixBep) {
+    $p = Join-Path $cache $z
+    if (-not (Test-Path $p)) { Invoke-WebRequest "https://github.com/BepInEx/BepInEx/releases/download/v$bepVersion/$z" -OutFile $p -UseBasicParsing }
+}
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$packZip = Join-Path $dist "MindnightMods-MacLinux.zip"
+$zip = [System.IO.Compression.ZipFile]::Open($packZip, [System.IO.Compression.ZipArchiveMode]::Create)
+function Add-ZipBytes($zip, [string]$name, [byte[]]$bytes, [int]$mode) {
+    $e = $zip.CreateEntry($name)
+    try { $e.ExternalAttributes = ($mode -shl 16) } catch { }  # droits Unix (ex. 0755 pour install.sh)
+    $s = $e.Open(); $s.Write($bytes, 0, $bytes.Length); $s.Close()
+}
+$script = [IO.File]::ReadAllText((Join-Path $root "MacLinux/install.sh"))
+$script = $script.Replace("__BEPINEX_VERSION__", $bepVersion).Replace("__QOL_VERSION__", $modVersion).Replace("__PAYLOAD_VERSION__", $payloadVersion).Replace("`r`n", "`n")
+$folder = "MindnightMods-MacLinux"
+Add-ZipBytes $zip "$folder/install.sh" ([Text.Encoding]::UTF8.GetBytes($script)) 0x81ED
+Add-ZipBytes $zip "$folder/README.txt" ([IO.File]::ReadAllBytes((Join-Path $root "MacLinux/README.txt"))) 0x81A4
+Add-ZipBytes $zip "$folder/mods/QualityOfLife.dll" ([IO.File]::ReadAllBytes((Join-Path $dist "QualityOfLife.dll"))) 0x81A4
+Add-ZipBytes $zip "$folder/mods/Payload.dll" ([IO.File]::ReadAllBytes((Join-Path $dist "Payload.dll"))) 0x81A4
+foreach ($z in $unixBep) { Add-ZipBytes $zip "$folder/bepinex/$z" ([IO.File]::ReadAllBytes((Join-Path $cache $z))) 0x81A4 }
+$zip.Dispose()
+
 Write-Host ""
 Write-Host "Release $Tag ready in dist/ (launcher $launcherVersion, QualityOfLife $modVersion, Payload $payloadVersion):"
-Get-ChildItem $dist | ForEach-Object { "  {0,-24} {1,8} bytes" -f $_.Name, $_.Length }
+Get-ChildItem $dist | ForEach-Object { "  {0,-28} {1,8} bytes" -f $_.Name, $_.Length }
 Write-Host ""
-Write-Host "Publish: create a GitHub release with tag '$Tag' and upload the 4 files of dist/."
+Write-Host "Publish: create a GitHub release with tag '$Tag' and upload the 5 files of dist/."
