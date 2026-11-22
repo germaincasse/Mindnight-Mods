@@ -1,0 +1,372 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using HarmonyLib;
+using Mindnight;
+using Mindnight.Data;
+using Mindnight.Packets.Clientbound;
+using Mindnight.Packets.Serverbound;
+using Mindnight.UI;
+using UnityEngine;
+
+namespace Payload
+{
+    /// <summary>
+    /// Deroulement d'une partie MAINFRAME custom avec le role Payload. Tous les joueurs doivent avoir le mod.
+    ///   1. Au debut de la partie, chaque mod envoie un message "[PAYLOAD] xxxx" (illisible, meme taille pour tous) :
+    ///      l'Admin dit "je suis l'Admin, le Payload est untel" (il connait les hackers, donc les agents simples),
+    ///      le Scriptie dit "je suis le Scriptie", les autres ne disent rien de particulier.
+    ///   2. Deux secondes plus tard, chacun renvoie un message : celui du Payload dit qu'il connait les 2 roles.
+    ///   3. Le joueur numero 1 (premier proposeur) annonce en clair que le mode est pret, ou pourquoi il ne l'est pas.
+    /// Le Payload voit en haut a gauche son role (icone verte) puis l'Admin et le Scriptie, comme le jeu affiche
+    /// les roles connus. A la fin de la partie, chaque mod affiche qui etait le Payload.
+    /// La cle est commune a tous les mods : le but est que les messages soient illisibles, pas incassables.
+    /// </summary>
+    internal static class PayloadGame
+    {
+        public const string Prefix = "[PAYLOAD] ";
+        /// <summary>Relance de la distribution (tape tel quel, ou "/payload"). Sans effet si elle a reussi.</summary>
+        public const string RetryCommand = "!payload";
+
+        public enum Kind : byte { Nothing = 0, Admin = 1, Scriptie = 2, PayloadReady = 3, PayloadMissing = 4 }
+
+        public static MatchType LastMatchType = MatchType.Custom;
+
+        private static bool active;
+        private static string gameKey;
+        private static int adminSlot = -1, scriptieSlot = -1, payloadSlot = -1, ackSlot = -1;
+        private static bool ackOk, uiShown;
+        private static int chosenPayload = -1;   // choix de l'Admin, garde si on relance la distribution
+        private static float lastStart = -100f;
+        private static Coroutine routine;
+        private static readonly System.Random rng = new System.Random();
+
+        /// <summary>Partie custom en mode MAINFRAME.</summary>
+        private static bool MainframeCustom(PlayManager pm) =>
+            pm != null && pm.GameSession?.Options != null && pm.GameSession.Options.GameMode == GameMode.Mainframe
+            && LastMatchType == MatchType.Custom;
+
+        /// <summary>Lobby en mode "Payload" (choisi par l'hote), ou partie de test de QualityOfLife.</summary>
+        private static bool Applies(PlayManager pm) => MainframeCustom(pm) && (PayloadLobby.On || SandboxBridge.Active);
+
+        private static string KeyOf(PlayManager pm) =>
+            pm.GameSession.Map + "|" + string.Join("|", pm.GuysList.OrderBy(g => g.Slot).Select(g => g.Slot + ":" + g.Username).ToArray());
+
+        // ------------------------------------------------------------------ deroulement
+
+        public static void OnGameStart()
+        {
+            var pm = PlayManager.Instance;
+            if (!Applies(pm)) { active = false; return; }
+            string key = KeyOf(pm);
+            uiShown = false;
+            if (active && key == gameKey)
+            {
+                // Reconnexion a la meme partie : on garde ce qui a deja ete echange, sans rien renvoyer.
+                ShowUi();
+                return;
+            }
+            active = true;
+            gameKey = key;
+            chosenPayload = -1;
+            StartExchange(pm);
+            if (SandboxBridge.Active) Plugin.Instance.StartCoroutine(SandboxBridge.PlayBots(pm));
+            Plugin.Log.LogInfo("Payload: Payload game, starting the exchange.");
+        }
+
+        private static void StartExchange(PlayManager pm)
+        {
+            adminSlot = scriptieSlot = payloadSlot = ackSlot = -1;
+            ackOk = false;
+            lastStart = Time.time;
+            if (routine != null) Plugin.Instance.StopCoroutine(routine);
+            routine = Plugin.Instance.StartCoroutine(Run(pm));
+        }
+
+        /// <summary>
+        /// "!payload" (ou "/payload") : chaque mod relance la distribution. Aucun effet si elle a deja reussi,
+        /// pour qu'on ne puisse pas perturber une partie en cours.
+        /// </summary>
+        private static void Retry()
+        {
+            var pm = PlayManager.Instance;
+            if (!MainframeCustom(pm) || (active && ackOk) || Time.time - lastStart < 8f) return;
+            if (!active)
+            {
+                // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
+                active = true;
+                gameKey = KeyOf(pm);
+            }
+            Plugin.Log.LogInfo("Payload: retrying the distribution.");
+            StartExchange(pm);
+        }
+
+        private static IEnumerator Run(PlayManager pm)
+        {
+            float t0 = Time.time;
+            int me = pm.localGuy != null ? pm.localGuy.Slot : -1;
+
+            // 1. chacun dit ce qu'il est, dans le desordre
+            yield return new WaitForSeconds(Rand(0.3f, 1.5f));
+            if (!Alive(pm)) yield break;
+            var role = pm.GameSession.LocalGuyRole;
+            if (role == GuyRole.Admin)
+            {
+                var hackers = new HashSet<int>(pm.GameSession.KnownHackers ?? new int[0]);
+                var agents = pm.GuysList.Select(g => g.Slot).Where(s => s != me && !hackers.Contains(s)).ToList();
+                if (chosenPayload < 0 && agents.Count > 0) chosenPayload = agents[rng.Next(agents.Count)];
+                yield return Send(Encode(Kind.Admin, chosenPayload));
+            }
+            else if (role == GuyRole.Scriptie) yield return Send(Encode(Kind.Scriptie, -1));
+            else yield return Send(Encode(Kind.Nothing, -1));
+
+            // 2. deux secondes apres la fin du premier tour : le Payload confirme
+            float round2 = t0 + 3.5f + Rand(0f, 0.5f);
+            while (Time.time < round2) { if (!Alive(pm)) yield break; yield return null; }
+            if (me >= 0 && payloadSlot == me)
+                yield return Send(Encode(adminSlot >= 0 && scriptieSlot >= 0 ? Kind.PayloadReady : Kind.PayloadMissing, -1));
+            else yield return Send(Encode(Kind.Nothing, -1));
+
+            // 3. le joueur numero 1 (premier proposeur) annonce le resultat
+            float round3 = t0 + 6.5f;
+            while (Time.time < round3) { if (!Alive(pm)) yield break; yield return null; }
+            if (me >= 0 && me == pm.GameSession.FirstPlayer) yield return Send(ReadyText());
+            routine = null;
+        }
+
+        /// <summary>Annonce en clair du joueur numero 1 (le chat du jeu limite les messages a 140 caracteres).</summary>
+        public static string ReadyText()
+        {
+            if (ackSlot >= 0 && ackOk) return Prefix + "Payload mode is ready.";
+            string why = adminSlot < 0 ? "no answer from the Admin's mod"
+                : scriptieSlot < 0 ? "no answer from the Scriptie's mod"
+                : ackSlot < 0 ? "no answer from the Payload's mod"
+                : "the Payload did not get both names";
+            return Prefix + "The Payload role was not handed out correctly (" + why + "). Type " + RetryCommand + " to try again.";
+        }
+
+        private static bool Alive(PlayManager pm) => active && PlayManager.Instance == pm && pm != null;
+
+        private static float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+
+        /// <summary>Envoie un message comme si le joueur l'avait tape (le jeu refuse deux messages a moins de 0,25 s).</summary>
+        private static IEnumerator Send(string text)
+        {
+            var nm = NetworkManager.Instance;
+            if (nm == null || nm.gameSession == null) yield break;
+            while (Time.time - nm.gameSession.lastChatSend < 0.35f) yield return null;
+            nm.SendChat(text);
+        }
+
+        // ------------------------------------------------------------------ reception
+
+        public static void OnChat(ReceiveChatPacket packet)
+        {
+            if (packet?.Message == null) return;
+            if (packet.Message.Trim().Equals(RetryCommand, StringComparison.OrdinalIgnoreCase))
+            {
+                Retry();
+                return;
+            }
+            if (!active || !packet.Message.StartsWith(Prefix)) return;
+            if (!Decode(packet.Message, out var kind, out int data)) return;
+            switch (kind)
+            {
+                case Kind.Admin:
+                    adminSlot = packet.Slot;
+                    payloadSlot = data;
+                    break;
+                case Kind.Scriptie:
+                    scriptieSlot = packet.Slot;
+                    break;
+                case Kind.PayloadReady:
+                case Kind.PayloadMissing:
+                    ackSlot = packet.Slot;
+                    ackOk = kind == Kind.PayloadReady;
+                    break;
+            }
+            ShowUi();
+        }
+
+        /// <summary>Fin de partie : tout le monde voit qui etait le Payload (message local, rien n'est envoye).</summary>
+        public static void OnGameEnd()
+        {
+            var pm = PlayManager.Instance;
+            if (!active || pm == null || pm.ui?.ChatControl == null) return;
+            var payload = Guy(pm, payloadSlot);
+            if (payload == null) pm.ui.ChatControl.SystemMessage("[PAYLOAD] There was no Payload this game.");
+            else pm.ui.ChatControl.SystemMessage($"[PAYLOAD] {PlayerColors.GuyName(payload)} was the Payload (Admin: {Name(pm, adminSlot)}, Scriptie: {Name(pm, scriptieSlot)}).");
+        }
+
+        public static void OnExit()
+        {
+            if (routine != null && Plugin.Instance != null) Plugin.Instance.StopCoroutine(routine);
+            routine = null;
+            uiShown = false;
+        }
+
+        private static Guy Guy(PlayManager pm, int slot) => slot >= 0 && slot < pm.GuyArray.Length ? pm.GuyArray[slot] : null;
+
+        private static string Name(PlayManager pm, int slot)
+        {
+            var g = Guy(pm, slot);
+            return g != null ? PlayerColors.GuyName(g) : "?";
+        }
+
+        // ------------------------------------------------------------------ interface du Payload
+
+        /// <summary>
+        /// En haut a gauche, comme les roles connus du jeu : notre ligne devient "Payload" (icone verte), puis
+        /// l'Admin et le Scriptie avec leurs icones.
+        /// </summary>
+        private static void ShowUi()
+        {
+            var pm = PlayManager.Instance;
+            if (uiShown || pm == null || pm.localGuy == null || payloadSlot != pm.localGuy.Slot) return;
+            if (adminSlot < 0 || scriptieSlot < 0) return;
+            var panel = pm.ui?.pnlPlayerInfo;
+            if (panel == null || panel.Items == null || panel.Items.Count == 0) return;
+            uiShown = true;
+
+            var self = panel.Items[0];
+            self.imgIcon.sprite = Icons.Payload();
+            self.txtRole.text = "Payload";
+            var tip = self.GetComponent<TooltipTrigger>();
+            if (tip != null) tip.tooltipString = "You are the Payload: an agent who knows who the Admin and the Scriptie are.";
+
+            var admin = Guy(pm, adminSlot);
+            var scriptie = Guy(pm, scriptieSlot);
+            if (admin != null) panel.Items.Add(panel.CreatePlayerInfoItem(GuyRole.Admin, PlayerColors.GuyName(admin), "Admin: the agent who knows all the hackers."));
+            if (scriptie != null) panel.Items.Add(panel.CreatePlayerInfoItem(GuyRole.Scriptie, PlayerColors.GuyName(scriptie), "Scriptie: the hacker the other hackers can't see."));
+            if (pm.ui.txtHackersInSystem != null) pm.ui.txtHackersInSystem.transform.SetAsLastSibling();
+            Plugin.Log.LogInfo("Payload: you are the Payload.");
+        }
+
+        // ------------------------------------------------------------------ codage "[PAYLOAD] XXXXXXXXXXXXXXXX"
+
+        private const string SharedKey = "REDACTED";
+        private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        private const byte Magic = 0xA5;
+
+        /// <summary>16 caracteres : 4 octets aleatoires + 6 octets masques (meme taille pour tous les messages).</summary>
+        public static string Encode(Kind kind, int data)
+        {
+            var nonce = new byte[4];
+            rng.NextBytes(nonce);
+            var plain = new byte[6];
+            rng.NextBytes(plain);
+            plain[0] = Magic;
+            plain[1] = (byte)kind;
+            plain[2] = (byte)(data < 0 || data > 254 ? 255 : data);
+            var ks = KeyStream(nonce);
+            var bytes = new byte[10];
+            Array.Copy(nonce, bytes, 4);
+            for (int i = 0; i < 6; i++) bytes[4 + i] = (byte)(plain[i] ^ ks[i]);
+            return Prefix + Base32(bytes);
+        }
+
+        public static bool Decode(string message, out Kind kind, out int data)
+        {
+            kind = Kind.Nothing;
+            data = -1;
+            var bytes = FromBase32(message.Substring(Prefix.Length).Trim());
+            if (bytes == null || bytes.Length != 10) return false;
+            var nonce = new byte[4];
+            Array.Copy(bytes, nonce, 4);
+            var ks = KeyStream(nonce);
+            var plain = new byte[6];
+            for (int i = 0; i < 6; i++) plain[i] = (byte)(bytes[4 + i] ^ ks[i]);
+            if (plain[0] != Magic || plain[1] > (byte)Kind.PayloadMissing) return false;
+            kind = (Kind)plain[1];
+            data = plain[2] == 255 ? -1 : plain[2];
+            return true;
+        }
+
+        private static byte[] KeyStream(byte[] nonce)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var k = Encoding.UTF8.GetBytes(SharedKey);
+                var buf = new byte[k.Length + nonce.Length];
+                Array.Copy(k, buf, k.Length);
+                Array.Copy(nonce, 0, buf, k.Length, nonce.Length);
+                return sha.ComputeHash(buf);
+            }
+        }
+
+        private static string Base32(byte[] data)
+        {
+            var sb = new StringBuilder();
+            int buffer = 0, bits = 0;
+            foreach (var b in data)
+            {
+                buffer = (buffer << 8) | b;
+                bits += 8;
+                while (bits >= 5)
+                {
+                    sb.Append(Alphabet[(buffer >> (bits - 5)) & 31]);
+                    bits -= 5;
+                }
+            }
+            if (bits > 0) sb.Append(Alphabet[(buffer << (5 - bits)) & 31]);
+            return sb.ToString();
+        }
+
+        private static byte[] FromBase32(string s)
+        {
+            var bytes = new List<byte>();
+            int buffer = 0, bits = 0;
+            foreach (char c in s.ToUpperInvariant())
+            {
+                int v = Alphabet.IndexOf(c);
+                if (v < 0) return null;
+                buffer = (buffer << 5) | v;
+                bits += 5;
+                if (bits >= 8)
+                {
+                    bytes.Add((byte)((buffer >> (bits - 8)) & 0xFF));
+                    bits -= 8;
+                }
+            }
+            return bytes.ToArray();
+        }
+    }
+
+    // ------------------------------------------------------------------ patches
+
+    [HarmonyPatch(typeof(GameSession), nameof(GameSession.Load))]
+    internal static class Patch_GameFound
+    {
+        private static void Prefix(GameFoundPacket gameFoundPacket)
+        {
+            if (gameFoundPacket != null) PayloadGame.LastMatchType = gameFoundPacket.MatchType;
+        }
+    }
+
+    [HarmonyPatch(typeof(GameSession), "OnGameStart")]
+    internal static class Patch_GameStart
+    {
+        private static void Postfix() => Plugin.Safe("payload start", PayloadGame.OnGameStart);
+    }
+
+    [HarmonyPatch(typeof(PlayManager), "OnChatReceived")]
+    internal static class Patch_Chat
+    {
+        private static void Prefix(ReceiveChatPacket chatPacket) => Plugin.Safe("payload chat", () => PayloadGame.OnChat(chatPacket));
+    }
+
+    [HarmonyPatch(typeof(PlayManager), "OnGameEnd")]
+    internal static class Patch_GameEnd
+    {
+        private static void Postfix() => Plugin.Safe("payload end", PayloadGame.OnGameEnd);
+    }
+
+    [HarmonyPatch(typeof(PlayManager), "OnDestroy")]
+    internal static class Patch_Exit
+    {
+        private static void Prefix() => Plugin.Safe("payload exit", PayloadGame.OnExit);
+    }
+}

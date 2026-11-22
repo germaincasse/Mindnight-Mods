@@ -156,6 +156,14 @@ namespace QualityOfLife
             return new WaitUntil(() => !Alive || Time.time >= end || (done != null && done()));
         }
 
+        // ------------------------------------------------------------------ acces pour SandboxBridge (autres mods)
+
+        internal static int LocalSeat => LocalSlot;
+        internal static int FirstSeat => FirstSlot;
+        internal static int[] HackerSeats => hackers ?? new int[0];
+        internal static int[] BotSeats => Active ? BotSlots().ToArray() : new int[0];
+        internal static void BotChat(int slot, string text) => Chat(slot, text);
+
         private static IEnumerable<int> BotSlots() => Enumerable.Range(0, players).Where(s => s != LocalSlot);
 
         private static float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
@@ -234,7 +242,11 @@ namespace QualityOfLife
                 FirstPlayer = first,
                 MatchType = MatchType.Custom,
                 Map = Map.SubwayNormal,
-                Options = new GameOptions { MaxPlayers = n, HammerEnabled = true, SkipTalkingPhaseEnabled = true },
+                Options = new GameOptions
+                {
+                    MaxPlayers = n, HammerEnabled = true, SkipTalkingPhaseEnabled = true,
+                    GameMode = SandboxBridge.MainframeRequested ? GameMode.Mainframe : GameMode.Default,
+                },
                 VoiceChat = false,
             });
             for (int i = 0; i < n; i++)
@@ -462,5 +474,22 @@ namespace QualityOfLife
     internal static class Patch_SandboxDiscord
     {
         private static bool Prefix() => !Sandbox.Active;
+    }
+
+    /// <summary>
+    /// Acces public au bac a sable pour d'autres mods (ex. le mod Payload, par reflexion) : demander une partie
+    /// de test en mode MAINFRAME, connaitre les sieges et faire parler les bots.
+    /// </summary>
+    public static class SandboxBridge
+    {
+        /// <summary>Un autre mod demande que la partie de test soit en mode MAINFRAME.</summary>
+        public static bool MainframeRequested;
+
+        public static bool Active => Sandbox.Active;
+        public static int LocalSlot => Sandbox.LocalSeat;
+        public static int FirstSlot => Sandbox.FirstSeat;
+        public static int[] Hackers => Sandbox.HackerSeats;
+        public static int[] Bots => Sandbox.BotSeats;
+        public static void BotChat(int slot, string text) => Sandbox.BotChat(slot, text);
     }
 }

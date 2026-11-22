@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Product>MINDNIGHT Mods Launcher</Product>
     <Company>Plimpton</Company>
     <Description>Launches MINDNIGHT with community mods and keeps them up to date.</Description>
@@ -36,6 +36,7 @@
        Construire le mod avant le launcher (tools/make-release.ps1 le fait). -->
   <ItemGroup>
     <EmbeddedResource Include="..\QualityOfLife\bin\Release\QualityOfLife.dll" LogicalName="bundle.QualityOfLife.dll" Condition="Exists('..\QualityOfLife\bin\Release\QualityOfLife.dll')" />
+    <EmbeddedResource Include="..\Payload\bin\Release\Payload.dll" LogicalName="bundle.Payload.dll" Condition="Exists('..\Payload\bin\Release\Payload.dll')" />
     <EmbeddedResource Include="..\tools\cache\BepInEx_win_x64_5.4.23.6.zip" LogicalName="bundle.BepInEx.zip" Condition="Exists('..\tools\cache\BepInEx_win_x64_5.4.23.6.zip')" />
   </ItemGroup>
 

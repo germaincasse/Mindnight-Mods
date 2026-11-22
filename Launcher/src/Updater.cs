@@ -20,6 +20,8 @@ namespace MindnightModsLauncher
         public string Sha256;
         public string Description;
         public string Changes;
+        /// <summary>Coche par defaut dans le launcher (un mod "mode de jeu" comme Payload ne l'est pas).</summary>
+        public bool DefaultOn = true;
     }
 
     /// <summary>Mods geres par le launcher, affiches meme sans connexion ou avant la premiere release.</summary>
@@ -33,7 +35,20 @@ namespace MindnightModsLauncher
                 File = "QualityOfLife.dll", Folder = "QualityOfLife",
                 Description = "Notes, tags, hammer, flags, chat tools",
             },
+            new ModEntry
+            {
+                Id = "Payload", Name = "Payload", Author = "Plimpton",
+                File = "Payload.dll", Folder = "Payload",
+                Description = "MAINFRAME + Payload role (all players need it)",
+                DefaultOn = false,
+            },
         };
+
+        public static ModEntry Find(string id)
+        {
+            foreach (var m in All) if (m.Id == id) return m;
+            return null;
+        }
     }
 
     /// <summary>manifest.json publie avec chaque release GitHub.</summary>
@@ -296,7 +311,38 @@ namespace MindnightModsLauncher
         /// <summary>Mod decoche dans le launcher : sa DLL est renommee en .disabled (BepInEx ne charge que les .dll).</summary>
         public static string DisabledPath(string gameDir, ModEntry mod) => ModPath(gameDir, mod) + ".disabled";
 
-        public static bool ModWanted(ModEntry mod) => LauncherSettings.Get("ModOff." + mod.Id) != "1";
+        public static bool ModWanted(ModEntry mod)
+        {
+            string v = LauncherSettings.Get("ModOff." + mod.Id);
+            if (v == null) return (KnownMods.Find(mod.Id) ?? mod).DefaultOn;
+            return v != "1";
+        }
+
+        // ------------------------------------------------------------------ desinstallation complete
+
+        /// <summary>Fichiers poses par BepInEx a la racine du jeu (contenu de son archive officielle).</summary>
+        private static readonly string[] BepInExRootFiles = { "winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt" };
+
+        /// <summary>
+        /// Retire BepInEx et tous les mods du dossier du jeu (le jeu redevient vanilla). Les exports de parties
+        /// dans Documents ne sont pas touches.
+        /// </summary>
+        public static void UninstallAll(string gameDir)
+        {
+            string bep = Path.Combine(gameDir, "BepInEx");
+            if (Directory.Exists(bep)) Directory.Delete(bep, true);
+            foreach (var f in BepInExRootFiles)
+            {
+                string p = Path.Combine(gameDir, f);
+                if (File.Exists(p)) File.Delete(p);
+            }
+            foreach (var m in KnownMods.All) LauncherSettings.Set("ModOff." + m.Id, "1");
+            LauncherSettings.Set("Uninstalled", "1");
+        }
+
+        public static bool Uninstalled => LauncherSettings.Get("Uninstalled") == "1";
+
+        public static void ClearUninstalled() => LauncherSettings.Set("Uninstalled", "0");
 
         /// <summary>Retient le choix du joueur et met la DLL en place, ou de cote.</summary>
         public static void ApplyModChoice(string gameDir, ModEntry mod, bool on)

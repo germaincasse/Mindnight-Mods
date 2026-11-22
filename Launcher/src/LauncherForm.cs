@@ -39,6 +39,7 @@ namespace MindnightModsLauncher
         private readonly List<Widget> widgets = new List<Widget>();
         private readonly List<ModRow> modRows = new List<ModRow>();
         private readonly List<Widget> rowWidgets = new List<Widget>();
+        private const float RowStep = 88f;
         private float scale = 1f;
         private Bitmap background;
         private Widget pressed;
@@ -102,6 +103,19 @@ namespace MindnightModsLauncher
                     var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
                     Pixel.Pattern(g, modsEnabled ? Pixel.CheckOn : Pixel.CheckOff, pal, w.Rect.X + 2, w.Rect.Y + 5, 2);
                     Pixel.DrawText(g, modsEnabled ? "MODS ENABLED" : "MODS DISABLED (vanilla game)", 24, w.Hover ? Color.White : (modsEnabled ? Pixel.Text : Pixel.TextGray), w.Rect.X + 32, w.Rect.Y + 2, false);
+                },
+            });
+
+            // Tout desinstaller (BepInEx + mods), avec confirmation
+            widgets.Add(new Widget
+            {
+                Rect = new RectangleF(770, 388, 140, 20),
+                Click = UninstallAll,
+                Enabled = () => !busy && gameDir != null,
+                Draw = (g, w) =>
+                {
+                    var s = Pixel.Measure(g, "[uninstall all]", 16);
+                    Pixel.DrawText(g, "[uninstall all]", 16, w.Hover ? Pixel.Hacker : Pixel.TextGray, w.Rect.Right - s.Width, w.Rect.Y);
                 },
             });
 
@@ -245,15 +259,15 @@ namespace MindnightModsLauncher
             foreach (var row in modRows)
             {
                 // case a cocher + nom : dessines par le widget de la ligne (survol, clic)
-                Pixel.DrawText(g, "Installed: " + (row.Installed != null ? "v" + row.Installed : "no"), 18, Pixel.TextGray, 580, y + 34);
-                Pixel.DrawText(g, "Latest: " + (row.Latest != null ? "v" + row.Latest : "?"), 18, Pixel.TextGray, 760, y + 34);
-                Pixel.DrawText(g, row.State, 20, row.StateColor, 580, y + 54);
+                Pixel.DrawText(g, "Installed: " + (row.Installed != null ? "v" + row.Installed : "no"), 16, Pixel.TextGray, 580, y + 33);
+                Pixel.DrawText(g, "Latest: " + (row.Latest != null ? "v" + row.Latest : "?"), 16, Pixel.TextGray, 760, y + 33);
+                Pixel.DrawText(g, row.State, 18, row.StateColor, 580, y + 50);
                 if (!string.IsNullOrEmpty(row.Note))
-                    Pixel.DrawText(g, row.Note, 16, row.NoteColor, 580, y + 76);
-                y += 104;
+                    Pixel.DrawText(g, row.Note, 14, row.NoteColor, 580, y + 70);
+                y += RowStep;
             }
             if (manifest != null && !string.IsNullOrEmpty(manifest.Date))
-                Pixel.DrawText(g, "Last release: " + manifest.Date, 16, Pixel.TextDim, 580, 388);
+                Pixel.DrawText(g, "Last release: " + manifest.Date, 14, Pixel.TextDim, 580, 392);
 
             // Statut + progression
             Pixel.DrawText(g, status, 18, statusColor, 562, 418);
@@ -376,7 +390,7 @@ namespace MindnightModsLauncher
                 SetStatus("MINDNIGHT not found. Click [change] to pick the game folder.", Pixel.Warn);
                 return;
             }
-            modsEnabled = Updater.ModsEnabled(gameDir) || !Updater.BepInExInstalled(gameDir);
+            modsEnabled = !Updater.Uninstalled && (Updater.ModsEnabled(gameDir) || !Updater.BepInExInstalled(gameDir));
             if (!Updater.IsGameRunning())
             {
                 // Case principale et cases des mods synchronisees : mods coupes = toutes les cases decochees,
@@ -507,7 +521,7 @@ namespace MindnightModsLauncher
                 };
                 rowWidgets.Add(w);
                 widgets.Add(w);
-                y += 104;
+                y += RowStep;
             }
         }
 
@@ -534,6 +548,7 @@ namespace MindnightModsLauncher
                 try
                 {
                     Updater.ApplyModChoice(gameDir, mod, target);
+                    if (target) Updater.ClearUninstalled();
                     bool any = AnyModWanted();
                     if (any != modsEnabled)
                     {
@@ -601,9 +616,11 @@ namespace MindnightModsLauncher
             {
                 try
                 {
-                    foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, target);
+                    // MODS ENABLED coche les mods coches par defaut (pas un mode de jeu comme Payload) et decoche tout
+                    foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, target && (KnownMods.Find(m.Id) ?? m).DefaultOn);
                     if (target)
                     {
+                        Updater.ClearUninstalled();
                         EnsureMods();
                         Updater.SetModsEnabled(gameDir, true);
                         SetStatus("Mods enabled.", Pixel.Agent);
@@ -619,6 +636,40 @@ namespace MindnightModsLauncher
                 catch (Exception ex)
                 {
                     SetStatus("Error: " + ex.Message, Pixel.Hacker);
+                }
+                finally
+                {
+                    busy = false;
+                    BeginInvoke(new Action(Invalidate));
+                }
+            });
+        }
+
+        private void UninstallAll()
+        {
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("Close MINDNIGHT before uninstalling.", Pixel.Warn);
+                return;
+            }
+            var answer = MessageBox.Show(this,
+                "Remove BepInEx and all the mods from MINDNIGHT?\n\nThe game goes back to vanilla. Your exported games in Documents are kept. Tick MODS ENABLED later to install everything again.",
+                "Uninstall all mods", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+            busy = true;
+            Invalidate();
+            Task.Run(() =>
+            {
+                try
+                {
+                    Updater.UninstallAll(gameDir);
+                    modsEnabled = false;
+                    RefreshModRows();
+                    SetStatus("Everything was uninstalled: MINDNIGHT is vanilla again.", Pixel.Warn);
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("Uninstall failed: " + ex.Message, Pixel.Hacker);
                 }
                 finally
                 {
