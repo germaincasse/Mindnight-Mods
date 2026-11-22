@@ -1,0 +1,267 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+
+namespace MindnightLauncher
+{
+    internal class ModEntry
+    {
+        public string Id;
+        public string Name;
+        public string Author;
+        public string Version;
+        public string File;
+        public string Folder;
+        public string Sha256;
+        public string Description;
+    }
+
+    /// <summary>manifest.json publie avec chaque release GitHub.</summary>
+    internal class Manifest
+    {
+        public string Tag;
+        public string LauncherVersion;
+        public string LauncherFile;
+        public string LauncherSha256;
+        public string BepInExVersion;
+        public string BepInExUrl;
+        public string BepInExSha256;
+        public List<ModEntry> Mods = new List<ModEntry>();
+        /// <summary>Chemins (relatifs a BepInEx/plugins) d'anciens fichiers a supprimer, ex. un mod renomme.</summary>
+        public List<string> Obsolete = new List<string>();
+
+        public static Manifest Parse(string json)
+        {
+            var o = MiniJson.Read(json) as Dictionary<string, object>;
+            if (o == null) throw new FormatException("invalid manifest");
+            var m = new Manifest { Tag = MiniJson.Str(o, "tag") };
+            if (o.TryGetValue("launcher", out var l) && l is Dictionary<string, object> ld)
+            {
+                m.LauncherVersion = MiniJson.Str(ld, "version");
+                m.LauncherFile = MiniJson.Str(ld, "file");
+                m.LauncherSha256 = MiniJson.Str(ld, "sha256");
+            }
+            if (o.TryGetValue("bepinex", out var b) && b is Dictionary<string, object> bd)
+            {
+                m.BepInExVersion = MiniJson.Str(bd, "version");
+                m.BepInExUrl = MiniJson.Str(bd, "url");
+                m.BepInExSha256 = MiniJson.Str(bd, "sha256");
+            }
+            foreach (var item in MiniJson.List(o, "mods"))
+            {
+                if (!(item is Dictionary<string, object> md)) continue;
+                m.Mods.Add(new ModEntry
+                {
+                    Id = MiniJson.Str(md, "id"),
+                    Name = MiniJson.Str(md, "name"),
+                    Author = MiniJson.Str(md, "author"),
+                    Version = MiniJson.Str(md, "version"),
+                    File = MiniJson.Str(md, "file"),
+                    Folder = MiniJson.Str(md, "folder"),
+                    Sha256 = MiniJson.Str(md, "sha256"),
+                    Description = MiniJson.Str(md, "description"),
+                });
+            }
+            foreach (var item in MiniJson.List(o, "obsolete"))
+                if (item is string s && s.Length > 0) m.Obsolete.Add(s);
+            return m;
+        }
+    }
+
+    /// <summary>Telechargements depuis les releases GitHub, verification SHA-256, installation.</summary>
+    internal static class Updater
+    {
+        public delegate void Progress(string text, float fraction);
+
+        private static string ExePath => Process.GetCurrentProcess().MainModule.FileName;
+
+        private static WebClient Client()
+        {
+            var wc = new WebClient();
+            wc.Headers[HttpRequestHeader.UserAgent] = "MindnightLauncher/" + Info.VersionText;
+            return wc;
+        }
+
+        public static Manifest FetchManifest()
+        {
+            using (var wc = Client())
+            {
+                wc.Encoding = System.Text.Encoding.UTF8;
+                return Manifest.Parse(wc.DownloadString(Info.ManifestUrl));
+            }
+        }
+
+        public static string Sha256(string path)
+        {
+            using (var sha = SHA256.Create())
+            using (var fs = File.OpenRead(path))
+                return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+        }
+
+        /// <summary>Telecharge url vers dest (via un fichier temporaire) et verifie l'empreinte si fournie.</summary>
+        public static void Download(string url, string dest, string expectedSha, string label, Progress progress)
+        {
+            string tmp = dest + ".download";
+            var req = WebRequest.Create(url);
+            if (req is HttpWebRequest http) http.UserAgent = "MindnightLauncher/" + Info.VersionText;
+            req.Timeout = 30000;
+            using (var resp = req.GetResponse())
+            using (var input = resp.GetResponseStream())
+            using (var output = File.Create(tmp))
+            {
+                long total = resp.ContentLength;
+                long done = 0;
+                var buf = new byte[81920];
+                int n;
+                while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                {
+                    output.Write(buf, 0, n);
+                    done += n;
+                    progress?.Invoke(label, total > 0 ? (float)done / total : -1f);
+                }
+            }
+            if (!string.IsNullOrEmpty(expectedSha) && !string.Equals(Sha256(tmp), expectedSha, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(tmp);
+                throw new InvalidDataException("Downloaded file is corrupted (checksum mismatch): " + Path.GetFileName(dest));
+            }
+            if (File.Exists(dest)) File.Delete(dest);
+            File.Move(tmp, dest);
+        }
+
+        // ------------------------------------------------------------------ launcher
+
+        public static bool LauncherNeedsUpdate(Manifest m) =>
+            !Info.JustUpdated && !string.IsNullOrEmpty(m.LauncherVersion) && Version.TryParse(m.LauncherVersion, out var v) && v > Info.Version;
+
+        /// <summary>Telecharge le nouveau launcher, remplace l'exe en cours (renomme en .old) et le relance.</summary>
+        public static void SelfUpdate(Manifest m, Progress progress)
+        {
+            string exe = ExePath;
+            string fresh = exe + ".new";
+            Download(Info.AssetUrl(m.Tag, m.LauncherFile), fresh, m.LauncherSha256, "Updating launcher to v" + m.LauncherVersion, progress);
+            string old = exe + ".old";
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(exe, old);
+            File.Move(fresh, exe);
+            Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+        }
+
+        public static void CleanupAfterSelfUpdate()
+        {
+            try
+            {
+                string old = ExePath + ".old";
+                if (!File.Exists(old)) return;
+                for (int i = 0; i < 20; i++)
+                {
+                    try { File.Delete(old); return; }
+                    catch { System.Threading.Thread.Sleep(150); }
+                }
+            }
+            catch { }
+        }
+
+        // ------------------------------------------------------------------ BepInEx et mods
+
+        public static bool IsGameRunning() => Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Info.GameExe)).Length > 0;
+
+        public static bool BepInExInstalled(string gameDir) =>
+            File.Exists(Path.Combine(gameDir, "winhttp.dll")) && File.Exists(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.dll"));
+
+        public static void InstallBepInEx(string gameDir, Manifest m, Progress progress)
+        {
+            string zip = Path.Combine(Path.GetTempPath(), "MindnightLauncher_BepInEx.zip");
+            Download(m.BepInExUrl, zip, m.BepInExSha256, "Installing BepInEx " + m.BepInExVersion, progress);
+            using (var archive = ZipFile.OpenRead(zip))
+            {
+                string root = Path.GetFullPath(gameDir);
+                foreach (var entry in archive.Entries)
+                {
+                    string target = Path.GetFullPath(Path.Combine(gameDir, entry.FullName));
+                    if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // pas d'ecriture hors du dossier du jeu
+                    if (entry.FullName.EndsWith("/"))
+                    {
+                        Directory.CreateDirectory(target);
+                        continue;
+                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    entry.ExtractToFile(target, true);
+                }
+            }
+            File.Delete(zip);
+        }
+
+        public static string ModPath(string gameDir, ModEntry mod) =>
+            Path.Combine(gameDir, "BepInEx", "plugins", string.IsNullOrEmpty(mod.Folder) ? mod.Id : mod.Folder, mod.File);
+
+        public static bool ModUpToDate(string gameDir, ModEntry mod)
+        {
+            string p = ModPath(gameDir, mod);
+            return File.Exists(p) && string.Equals(Sha256(p), mod.Sha256, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void InstallMod(string gameDir, Manifest m, ModEntry mod, Progress progress)
+        {
+            string dest = ModPath(gameDir, mod);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            Download(Info.AssetUrl(m.Tag, mod.File), dest, mod.Sha256, $"Updating {mod.Name} to v{mod.Version}", progress);
+        }
+
+        /// <summary>Supprime les anciens fichiers listes par le manifeste (et leur dossier s'il devient vide).</summary>
+        public static int RemoveObsolete(string gameDir, Manifest m)
+        {
+            int removed = 0;
+            string plugins = Path.GetFullPath(Path.Combine(gameDir, "BepInEx", "plugins"));
+            foreach (var rel in m.Obsolete)
+            {
+                string p = Path.GetFullPath(Path.Combine(plugins, rel));
+                if (!p.StartsWith(plugins, StringComparison.OrdinalIgnoreCase) || !File.Exists(p)) continue;
+                File.Delete(p);
+                removed++;
+                string dir = Path.GetDirectoryName(p);
+                if (dir != plugins && Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
+            }
+            return removed;
+        }
+
+        /// <summary>Version du mod installe (version de fichier de la DLL), ou null.</summary>
+        public static string InstalledModVersion(string gameDir, ModEntry mod)
+        {
+            string p = ModPath(gameDir, mod);
+            if (!File.Exists(p)) return null;
+            try
+            {
+                string v = FileVersionInfo.GetVersionInfo(p).FileVersion;
+                return string.IsNullOrEmpty(v) ? "?" : v;
+            }
+            catch { return "?"; }
+        }
+
+        // ------------------------------------------------------------------ activation (doorstop)
+
+        private static string DoorstopIni(string gameDir) => Path.Combine(gameDir, "doorstop_config.ini");
+
+        public static bool ModsEnabled(string gameDir)
+        {
+            string ini = DoorstopIni(gameDir);
+            if (!File.Exists(ini)) return true;
+            var m = Regex.Match(File.ReadAllText(ini), @"^\s*enabled\s*=\s*(\w+)", RegexOptions.Multiline);
+            return !m.Success || !m.Groups[1].Value.Equals("false", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void SetModsEnabled(string gameDir, bool enabled)
+        {
+            string ini = DoorstopIni(gameDir);
+            if (!File.Exists(ini)) return;
+            string text = File.ReadAllText(ini);
+            text = Regex.Replace(text, @"^(\s*enabled\s*=\s*)\w+", "${1}" + (enabled ? "true" : "false"), RegexOptions.Multiline);
+            File.WriteAllText(ini, text);
+        }
+    }
+}

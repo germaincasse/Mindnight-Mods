@@ -1,0 +1,537 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace MindnightLauncher
+{
+    /// <summary>Fenetre du launcher : entierement dessinee a la main (pixel art, police Munro, fond du jeu).</summary>
+    internal class LauncherForm : Form
+    {
+        private const float W = 960f, H = 540f;
+
+        private class Widget
+        {
+            public RectangleF Rect;
+            public Action Click;
+            public Func<bool> Enabled = () => true;
+            public Action<Graphics, Widget> Draw;
+            public bool Hover, Pressed;
+        }
+
+        private class ModRow
+        {
+            public ModEntry Entry;
+            public string Installed;
+            public string State;
+            public Color StateColor;
+        }
+
+        private readonly List<Widget> widgets = new List<Widget>();
+        private readonly List<ModRow> modRows = new List<ModRow>();
+        private float scale = 1f;
+        private Bitmap background;
+        private Widget pressed;
+
+        private string gameDir;
+        private Manifest manifest;
+        private bool modsEnabled = true;
+        private volatile bool busy;
+        private string status = "Starting...";
+        private Color statusColor = Pixel.TextGray;
+        private float progress = -1f;
+
+        public LauncherForm()
+        {
+            Text = "MINDNIGHT Mod Launcher";
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Pixel.Bg;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            try { Icon = Pixel.AppIcon(); } catch { }
+
+            using (var g = CreateGraphics()) scale = Math.Max(1f, g.DpiX / 96f);
+            ClientSize = new Size((int)(W * scale), (int)(H * scale));
+
+            BuildWidgets();
+            Shown += (s, e) => RunStartup();
+        }
+
+        // ------------------------------------------------------------------ widgets
+
+        private void BuildWidgets()
+        {
+            widgets.Add(new Widget { Rect = new RectangleF(882, 12, 32, 28), Click = () => WindowState = FormWindowState.Minimized, Draw = DrawMinimize });
+            widgets.Add(new Widget { Rect = new RectangleF(918, 12, 32, 28), Click = Close, Draw = DrawClose });
+
+            // Activer / desactiver tous les mods (doorstop_config.ini)
+            widgets.Add(new Widget
+            {
+                Rect = new RectangleF(578, 170, 330, 30),
+                Click = ToggleMods,
+                Enabled = () => !busy && gameDir != null,
+                Draw = (g, w) =>
+                {
+                    var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
+                    Pixel.Pattern(g, modsEnabled ? Pixel.CheckOn : Pixel.CheckOff, pal, w.Rect.X + 2, w.Rect.Y + 5, 2);
+                    Pixel.DrawText(g, modsEnabled ? "MODS ENABLED" : "MODS DISABLED (vanilla game)", 24, w.Hover ? Color.White : (modsEnabled ? Pixel.Text : Pixel.TextGray), w.Rect.X + 32, w.Rect.Y + 2, false);
+                },
+            });
+
+            // Bouton JOUER, style des boutons clairs du jeu
+            widgets.Add(new Widget
+            {
+                Rect = new RectangleF(560, 462, 360, 58),
+                Click = Play,
+                Enabled = () => !busy && gameDir != null,
+                Draw = (g, w) =>
+                {
+                    bool en = w.Enabled();
+                    Color fill = !en ? Color.FromArgb(90, 90, 90) : w.Pressed ? Color.FromArgb(180, 180, 180) : w.Hover ? Color.FromArgb(240, 240, 240) : Color.FromArgb(214, 214, 214);
+                    Pixel.Frame(g, w.Rect, fill, en ? Color.FromArgb(250, 250, 250) : Color.FromArgb(110, 110, 110), en ? Color.FromArgb(130, 130, 130) : Color.FromArgb(70, 70, 70), 3);
+                    Pixel.DrawTextCentered(g, busy ? "PLEASE WAIT..." : "PLAY", 44, en ? Color.FromArgb(46, 46, 46) : Color.FromArgb(60, 60, 60), w.Rect);
+                },
+            });
+
+            // Ko-fi : tasse pixel art, "buy me a coffee!" en dessous
+            widgets.Add(new Widget
+            {
+                Rect = new RectangleF(40, 398, 132, 84),
+                Click = () => OpenUrl(Info.KofiUrl),
+                Draw = (g, w) =>
+                {
+                    var box = new RectangleF(w.Rect.X + 36, w.Rect.Y + (w.Hover ? 0 : 2), 60, 48);
+                    Color red = w.Hover ? Color.FromArgb(255, 120, 117) : Pixel.Kofi;
+                    Pixel.Frame(g, box, red, Color.FromArgb(255, 150, 148), Color.FromArgb(201, 64, 62), 2);
+                    var pal = new Dictionary<char, Color> { ['w'] = Color.White, ['r'] = red };
+                    Pixel.Pattern(g, Pixel.KofiCup, pal, box.X + 14, box.Y + 12, 2);
+                    var s = Pixel.Measure(g, "buy me a coffee!", 20);
+                    Pixel.DrawText(g, "buy me a coffee!", 20, w.Hover ? Color.White : Pixel.Kofi, w.Rect.X + (w.Rect.Width - s.Width) / 2f, w.Rect.Y + 56);
+                },
+            });
+
+            // Changer le dossier du jeu
+            widgets.Add(new Widget
+            {
+                Rect = new RectangleF(40, 494, 470, 18),
+                Click = ChooseGameDir,
+                Enabled = () => !busy,
+                Draw = (g, w) =>
+                {
+                    string path = gameDir ?? "not found";
+                    if (path.Length > 44) path = "..." + path.Substring(path.Length - 41);
+                    Pixel.DrawText(g, "Game: " + path, 16, Pixel.TextGray, w.Rect.X, w.Rect.Y);
+                    var s = Pixel.Measure(g, "Game: " + path + "  ", 16);
+                    Pixel.DrawText(g, "[change]", 16, w.Hover ? Color.White : Pixel.Link, w.Rect.X + s.Width, w.Rect.Y);
+                },
+            });
+
+            // Lien GitHub
+            widgets.Add(new Widget
+            {
+                Rect = new RectangleF(40, 514, 300, 18),
+                Click = () => OpenUrl(Info.RepoUrl),
+                Draw = (g, w) =>
+                {
+                    string v = "launcher v" + Info.VersionText + "  ";
+                    Pixel.DrawText(g, v, 16, Pixel.TextDim, w.Rect.X, w.Rect.Y);
+                    var s = Pixel.Measure(g, v, 16);
+                    Pixel.DrawText(g, "[github]", 16, w.Hover ? Color.White : Pixel.Link, w.Rect.X + s.Width, w.Rect.Y);
+                },
+            });
+        }
+
+        private void DrawClose(Graphics g, Widget w)
+        {
+            Pixel.Fill(g, w.Hover ? Pixel.Hacker : Color.FromArgb(160, 20, 20, 20), w.Rect.X, w.Rect.Y, w.Rect.Width, w.Rect.Height);
+            Pixel.Pattern(g, Pixel.Close, new Dictionary<char, Color> { ['g'] = Color.FromArgb(230, 230, 230) }, w.Rect.X + 9, w.Rect.Y + 7, 2);
+        }
+
+        private void DrawMinimize(Graphics g, Widget w)
+        {
+            Pixel.Fill(g, w.Hover ? Color.FromArgb(70, 70, 70) : Color.FromArgb(160, 20, 20, 20), w.Rect.X, w.Rect.Y, w.Rect.Width, w.Rect.Height);
+            Pixel.Pattern(g, Pixel.Minimize, new Dictionary<char, Color> { ['g'] = Color.FromArgb(230, 230, 230) }, w.Rect.X + 9, w.Rect.Y + 7, 2);
+        }
+
+        // ------------------------------------------------------------------ rendu
+
+        private void BuildBackground()
+        {
+            background?.Dispose();
+            int cw = ClientSize.Width, ch = ClientSize.Height;
+            background = new Bitmap(cw, ch);
+            using (var g = Graphics.FromImage(background))
+            {
+                g.Clear(Pixel.Bg);
+                Image img = null;
+                if (gameDir != null)
+                {
+                    foreach (var name in new[] { "mindnight_wallpaper_4k_sunset.png", "AlbumArtwork.jpg" })
+                    {
+                        string p = Path.Combine(gameDir, "ost", name);
+                        if (!File.Exists(p)) continue;
+                        try { img = Pixel.LoadImage(p); break; } catch { }
+                    }
+                }
+                if (img != null)
+                {
+                    // Recadrage "cover" : remplit la fenetre en gardant les proportions.
+                    float s = Math.Max((float)cw / img.Width, (float)ch / img.Height);
+                    float iw = img.Width * s, ih = img.Height * s;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(img, (cw - iw) / 2f, (ch - ih) / 2f, iw, ih);
+                    img.Dispose();
+                }
+                using (var lg = new LinearGradientBrush(new Rectangle(0, 0, cw, ch), Color.FromArgb(215, 8, 8, 10), Color.FromArgb(120, 8, 8, 10), LinearGradientMode.Horizontal))
+                    g.FillRectangle(lg, 0, 0, cw, ch);
+                using (var vg = new LinearGradientBrush(new Rectangle(0, ch / 2, cw, ch / 2 + 1), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 0), LinearGradientMode.Vertical))
+                    g.FillRectangle(vg, 0, ch / 2 + 1, cw, ch / 2);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            if (background == null || background.Width != ClientSize.Width || background.Height != ClientSize.Height) BuildBackground();
+            g.DrawImageUnscaled(background, 0, 0);
+            g.ScaleTransform(scale, scale);
+            Pixel.Setup(g);
+
+            // Titre avec decalage RVB, comme le logo du jeu
+            Pixel.DrawText(g, "MINDNIGHT", 84, Color.FromArgb(200, 237, 28, 37), 44, 34, false);
+            Pixel.DrawText(g, "MINDNIGHT", 84, Color.FromArgb(200, 0, 190, 230), 52, 34, false);
+            Pixel.DrawText(g, "MINDNIGHT", 84, Color.White, 48, 34, false);
+            Pixel.DrawText(g, "MOD LAUNCHER", 30, Pixel.TextGray, 52, 124);
+            Pixel.DrawText(g, "community mods by Plimpton", 20, Pixel.TextDim, 52, 158);
+
+            // Panneau des mods
+            var panel = new RectangleF(560, 120, 360, 292);
+            Pixel.Frame(g, panel, Pixel.Panel, Color.FromArgb(200, 80, 80, 80), Color.FromArgb(200, 12, 12, 12));
+            Pixel.DrawText(g, "MODS", 30, Pixel.Text, 578, 132);
+            Pixel.Fill(g, Color.FromArgb(70, 70, 70), 578, 206, 324, 2);
+
+            float y = 216;
+            if (modRows.Count == 0)
+                Pixel.DrawText(g, busy ? "Loading the mod list..." : "No mod list available yet.", 20, Pixel.TextGray, 580, y + 6);
+            foreach (var row in modRows)
+            {
+                Pixel.DrawText(g, row.Entry.Name, 30, Pixel.Text, 580, y);
+                var ns = Pixel.Measure(g, row.Entry.Name + " ", 30);
+                Pixel.DrawText(g, "by " + row.Entry.Author, 20, Pixel.TextGray, 580 + ns.Width, y + 8);
+                Pixel.DrawText(g, row.State, 20, row.StateColor, 580, y + 34);
+                if (!string.IsNullOrEmpty(row.Entry.Description))
+                    Pixel.DrawText(g, row.Entry.Description, 16, Pixel.TextDim, 580, y + 56);
+                y += 84;
+            }
+
+            // Statut + progression
+            Pixel.DrawText(g, status, 18, statusColor, 562, 418);
+            if (progress >= 0f)
+            {
+                var bar = new RectangleF(560, 442, 360, 12);
+                Pixel.Fill(g, Pixel.Dark, bar.X, bar.Y, bar.Width, bar.Height);
+                Pixel.Fill(g, Pixel.Agent, bar.X + 2, bar.Y + 2, (bar.Width - 4) * Math.Min(1f, progress), bar.Height - 4);
+            }
+
+            foreach (var w in widgets) w.Draw(g, w);
+        }
+
+        // ------------------------------------------------------------------ souris
+
+        private PointF Logical(Point p) => new PointF(p.X / scale, p.Y / scale);
+
+        private Widget HitTest(Point p)
+        {
+            var lp = Logical(p);
+            for (int i = widgets.Count - 1; i >= 0; i--)
+                if (widgets[i].Rect.Contains(lp) && widgets[i].Enabled()) return widgets[i];
+            return null;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            var hit = HitTest(e.Location);
+            bool changed = false;
+            foreach (var w in widgets)
+            {
+                bool h = w == hit;
+                if (w.Hover != h) { w.Hover = h; changed = true; }
+            }
+            Cursor = hit != null ? Cursors.Hand : Cursors.Default;
+            if (changed) Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            foreach (var w in widgets) w.Hover = false;
+            Invalidate();
+        }
+
+        [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, int msg, int wp, int lp);
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            pressed = HitTest(e.Location);
+            if (pressed != null)
+            {
+                pressed.Pressed = true;
+                Invalidate();
+                return;
+            }
+            // Deplacer la fenetre en la saisissant n'importe ou ailleurs
+            ReleaseCapture();
+            SendMessage(Handle, 0xA1, 0x2, 0);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (pressed == null) return;
+            var w = pressed;
+            w.Pressed = false;
+            pressed = null;
+            Invalidate();
+            if (HitTest(e.Location) == w) w.Click?.Invoke();
+        }
+
+        // ------------------------------------------------------------------ logique
+
+        private void SetStatus(string text, Color color, float prog = -1f)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => SetStatus(text, color, prog)));
+                return;
+            }
+            status = text;
+            statusColor = color;
+            progress = prog;
+            Invalidate();
+        }
+
+        private void OnProgress(string label, float fraction) =>
+            SetStatus(label + (fraction >= 0 ? $" {(int)(fraction * 100)}%" : "..."), Pixel.TextGray, fraction >= 0 ? fraction : 0f);
+
+        private void RunStartup()
+        {
+            busy = true;
+            Invalidate();
+            Task.Run(() =>
+            {
+                try
+                {
+                    Startup();
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
+                }
+                finally
+                {
+                    busy = false;
+                    BeginInvoke(new Action(Invalidate));
+                }
+            });
+        }
+
+        private void Startup()
+        {
+            SetStatus("Looking for MINDNIGHT...", Pixel.TextGray);
+            gameDir = GameLocator.Find();
+            BeginInvoke(new Action(() => { background?.Dispose(); background = null; Invalidate(); }));
+            if (gameDir == null)
+            {
+                SetStatus("MINDNIGHT not found. Click [change] to pick the game folder.", Pixel.Warn);
+                return;
+            }
+            modsEnabled = Updater.ModsEnabled(gameDir) || !Updater.BepInExInstalled(gameDir);
+
+            SetStatus("Checking for updates...", Pixel.TextGray);
+            try
+            {
+                manifest = Updater.FetchManifest();
+            }
+            catch (Exception ex)
+            {
+                manifest = null;
+                SetStatus(ex.Message.Contains("404") ? "No release published on GitHub yet." : "Can't reach GitHub, using installed files.", Pixel.Warn);
+                return;
+            }
+
+            if (Updater.LauncherNeedsUpdate(manifest))
+            {
+                try
+                {
+                    Updater.SelfUpdate(manifest, OnProgress);
+                    BeginInvoke(new Action(Application.Exit));
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("Launcher update failed: " + ex.Message, Pixel.Warn);
+                }
+            }
+
+            RefreshModRows();
+            if (modsEnabled) EnsureMods();
+        }
+
+        private void RefreshModRows()
+        {
+            var rows = new List<ModRow>();
+            if (manifest != null && gameDir != null)
+            {
+                foreach (var m in manifest.Mods)
+                {
+                    string inst = Updater.InstalledModVersion(gameDir, m);
+                    bool ok = inst != null && Updater.ModUpToDate(gameDir, m);
+                    rows.Add(new ModRow
+                    {
+                        Entry = m,
+                        Installed = inst,
+                        State = ok ? $"v{m.Version}  up to date" : inst == null ? $"v{m.Version}  not installed" : $"v{inst} -> v{m.Version}  update available",
+                        StateColor = ok ? Pixel.Agent : Pixel.Warn,
+                    });
+                }
+            }
+            BeginInvoke(new Action(() =>
+            {
+                modRows.Clear();
+                modRows.AddRange(rows);
+                Invalidate();
+            }));
+        }
+
+        /// <summary>Installe BepInEx si besoin puis met chaque mod a jour (empreinte differente du manifeste).</summary>
+        private void EnsureMods()
+        {
+            if (manifest == null || gameDir == null) return;
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("MINDNIGHT is running: close it to update the mods.", Pixel.Warn);
+                return;
+            }
+            if (!Updater.BepInExInstalled(gameDir))
+            {
+                Updater.InstallBepInEx(gameDir, manifest, OnProgress);
+                Updater.SetModsEnabled(gameDir, true);
+            }
+            int updated = Updater.RemoveObsolete(gameDir, manifest);
+            foreach (var m in manifest.Mods)
+            {
+                if (Updater.ModUpToDate(gameDir, m)) continue;
+                Updater.InstallMod(gameDir, manifest, m, OnProgress);
+                updated++;
+            }
+            RefreshModRows();
+            SetStatus(updated > 0 ? $"{updated} mod(s) updated. Ready to play!" : "Everything is up to date. Ready to play!", Pixel.Agent);
+        }
+
+        private void ToggleMods()
+        {
+            busy = true;
+            bool target = !modsEnabled;
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (target)
+                    {
+                        if (!Updater.BepInExInstalled(gameDir) || manifest != null) EnsureMods();
+                        Updater.SetModsEnabled(gameDir, true);
+                        SetStatus("Mods enabled.", Pixel.Agent);
+                    }
+                    else
+                    {
+                        Updater.SetModsEnabled(gameDir, false);
+                        SetStatus("Mods disabled: the game will start vanilla.", Pixel.Warn);
+                    }
+                    modsEnabled = target;
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
+                }
+                finally
+                {
+                    busy = false;
+                    BeginInvoke(new Action(Invalidate));
+                }
+            });
+        }
+
+        private void Play()
+        {
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("MINDNIGHT is already running.", Pixel.Warn);
+                return;
+            }
+            busy = true;
+            Invalidate();
+            Task.Run(() =>
+            {
+                try
+                {
+                    // Derniere verification juste avant de lancer : un mod a pu etre publie entre-temps.
+                    if (modsEnabled && manifest != null)
+                    {
+                        try { manifest = Updater.FetchManifest(); } catch { }
+                        EnsureMods();
+                    }
+                    SetStatus("Launching MINDNIGHT...", Pixel.Agent);
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo("steam://rungameid/" + Info.SteamAppId) { UseShellExecute = true });
+                    }
+                    catch
+                    {
+                        Process.Start(new ProcessStartInfo(Path.Combine(gameDir, Info.GameExe)) { UseShellExecute = true, WorkingDirectory = gameDir });
+                    }
+                    System.Threading.Thread.Sleep(2500);
+                    BeginInvoke(new Action(Close));
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
+                    busy = false;
+                    BeginInvoke(new Action(Invalidate));
+                }
+            });
+        }
+
+        private void ChooseGameDir()
+        {
+            using (var dlg = new FolderBrowserDialog { Description = "Select the MINDNIGHT game folder (the one containing MINDNIGHT.exe)" })
+            {
+                if (gameDir != null) dlg.SelectedPath = gameDir;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (!GameLocator.IsGameDir(dlg.SelectedPath))
+                {
+                    SetStatus("MINDNIGHT.exe is not in that folder.", Pixel.Hacker);
+                    return;
+                }
+                LauncherSettings.Set("GameDir", dlg.SelectedPath);
+                RunStartup();
+            }
+        }
+
+        private static void OpenUrl(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) background?.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+}

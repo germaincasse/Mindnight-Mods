@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>QualityOfLife</AssemblyName>
+    <RootNamespace>QualityOfLife</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <!-- Chemin d'installation du jeu, surchargeable : dotnet build -p:MindnightDir=... -->
+    <MindnightDir Condition="'$(MindnightDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\MINDNIGHT</MindnightDir>
+    <ManagedDir>$(MindnightDir)\MINDNIGHT_Data\Managed</ManagedDir>
+    <BepInExCore>$(MindnightDir)\BepInEx\core</BepInExCore>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx"><HintPath>$(BepInExCore)\BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(BepInExCore)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <!-- Assemblies du jeu et de Unity (pas mscorlib/System*, fournis par les reference assemblies net472) -->
+    <Reference Include="$(ManagedDir)\Assembly-CSharp*.dll;$(ManagedDir)\UnityEngine*.dll;$(ManagedDir)\Unity.*.dll;$(ManagedDir)\DOTween*.dll;$(ManagedDir)\VivoxUnity.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Copie la DLL dans le dossier plugins de BepInEx apres compilation -->
+  <Target Name="DeployToGame" AfterTargets="Build" Condition="Exists('$(MindnightDir)\BepInEx') And '$(Deploy)' != 'false'">
+    <MakeDir Directories="$(MindnightDir)\BepInEx\plugins\QualityOfLife" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MindnightDir)\BepInEx\plugins\QualityOfLife" />
+    <!-- Ancien nom du mod : sinon les deux versions se chargeraient en meme temps -->
+    <RemoveDir Directories="$(MindnightDir)\BepInEx\plugins\Dossier" />
+  </Target>
+
+</Project>

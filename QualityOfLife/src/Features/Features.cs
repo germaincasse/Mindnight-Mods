@@ -1,0 +1,77 @@
+using System;
+using System.Collections.Generic;
+using Mindnight;
+
+namespace QualityOfLife
+{
+    /// <summary>Point d'entree commun des fonctionnalites (attache en debut de partie, rafraichit quand une option change).</summary>
+    internal static class Features
+    {
+        private static readonly HashSet<string> reported = new HashSet<string>();
+
+        public static void OnGameInit(PlayManager pm)
+        {
+            Safe("players", () => PlayersFeature.Attach(pm));
+            Safe("hammer", () => Hammer.Attach(pm));
+            Safe("chat", () => ChatFeature.Attach(pm));
+            Safe("chat resize", () => ChatResize.Attach(pm));
+            Safe("nodes", NodePips.Refresh);
+            Safe("timer", () => GameTimer.Attach(pm));
+            Safe("pause menu", () => MenuButtons.InjectPauseMenu(pm));
+        }
+
+        public static void OnGameEnd()
+        {
+            Safe("export", ExportFeature.OnGameEnd);
+            Safe("hammer end", Hammer.OnGameEnd);
+        }
+
+        public static void OnGameExit()
+        {
+            Safe("exit", () =>
+            {
+                NotesPopup.Close();
+                ChatFeature.Detach();
+                ChatResize.Detach();
+                GameTimer.Detach();
+                ExportFeature.Detach();
+                PlayersFeature.Detach();
+                Hammer.Detach();
+            });
+        }
+
+        public static void RefreshAll()
+        {
+            Safe("refresh players", PlayersFeature.Refresh);
+            Safe("refresh hammer", Hammer.Refresh);
+            Safe("refresh chat", ChatFeature.Refresh);
+            Safe("refresh chat size", ChatResize.Refresh);
+            Safe("refresh nodes", NodePips.Refresh);
+            Safe("refresh export", ExportFeature.Refresh);
+            Safe("refresh popup", NotesPopup.Refresh);
+            Safe("refresh panel", SettingsPanel.RefreshChecks);
+        }
+
+        public static void Tick()
+        {
+            Safe("timer tick", GameTimer.Tick, once: true);
+            Safe("esc", InputGuard.HandleEscape, once: true);
+            Safe("sandbox", Sandbox.Tick, once: true);
+            Safe("sandbox buttons", SandboxButtons.Tick, once: true);
+            Safe("badge", ModBadge.Tick, once: true);
+        }
+
+        public static void Safe(string what, Action a, bool once = false)
+        {
+            try
+            {
+                a();
+            }
+            catch (Exception e)
+            {
+                if (once && !reported.Add(what)) return;
+                Plugin.Log.LogError($"[{what}] {e}");
+            }
+        }
+    }
+}

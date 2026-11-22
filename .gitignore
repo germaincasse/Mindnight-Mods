@@ -1,0 +1,14 @@
+# Code decompile du jeu et dumps de scenes : usage local uniquement, NE JAMAIS PUBLIER
+ref/
+
+# Builds
+**/bin/
+**/obj/
+dist/
+tools/cache/
+
+# IDE
+.vs/
+.vscode/
+*.user
+*.suo

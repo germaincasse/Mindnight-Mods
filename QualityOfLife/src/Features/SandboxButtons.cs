@@ -1,0 +1,195 @@
+using System.Collections.Generic;
+using Mindnight;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+namespace QualityOfLife
+{
+    /// <summary>Fenetre de confirmation de la partie de test, avec le choix du nombre de joueurs.</summary>
+    internal static class SandboxDialog
+    {
+        private static RectTransform blocker;
+        private static Button start;
+        private static Text warning;
+        private static readonly Dictionary<int, Image> countBgs = new Dictionary<int, Image>();
+        private static int players = 7;
+
+        public static bool IsOpen => blocker != null && blocker.gameObject.activeSelf;
+
+        public static void Open()
+        {
+            Build();
+            bool can = Sandbox.CanStart;
+            start.interactable = can;
+            warning.text = can ? "" : "Only available from the main menu, outside of a game.";
+            SelectCount(players);
+            blocker.gameObject.SetActive(true);
+            blocker.SetAsLastSibling();
+        }
+
+        public static void Close()
+        {
+            if (blocker != null) blocker.gameObject.SetActive(false);
+        }
+
+        private static void SelectCount(int n)
+        {
+            players = n;
+            foreach (var kv in countBgs)
+                if (kv.Value != null) kv.Value.color = kv.Key == n ? Theme.Hex("#3DD13D") : Theme.TabIdle;
+        }
+
+        private static void Build()
+        {
+            if (blocker != null) return;
+
+            var dim = UIKit.Image(Overlay.Root, "QolSandboxDialog", null, Theme.Blocker, true);
+            blocker = dim.rectTransform.Stretch();
+            var dimBtn = dim.gameObject.AddComponent<Button>();
+            dimBtn.transition = Selectable.Transition.None;
+            dimBtn.onClick.AddListener(Close);
+
+            var panelImg = UIKit.Image(blocker, "Panel", PixelArt.PanelFrame(), Color.white, true);
+            var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560, 400));
+            var vl = panel.gameObject.AddComponent<VerticalLayoutGroup>();
+            vl.padding = new RectOffset(32, 32, 24, 24);
+            vl.spacing = 10;
+            vl.childControlWidth = true;
+            vl.childControlHeight = true;
+            vl.childForceExpandWidth = true;
+            vl.childForceExpandHeight = false;
+            panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var icon = UIKit.Image(panel, "Icon", PixelArt.QolIcon(), Color.white);
+            icon.preserveAspect = true;
+            icon.gameObject.AddComponent<LayoutElement>().preferredHeight = 64;
+
+            Line(panel, "OFFLINE TEST GAME", 44, Theme.White, 48);
+            Line(panel, "A fake local game to try " + ModInfo.Name + ". You are disconnected from the MINDNIGHT server while it runs, and reconnected when you leave it. F9 ends the game.", 22, Theme.TextGray, 84);
+            Line(panel, "PLAYERS", 26, Theme.White, 30);
+
+            var counts = UIKit.Rect("Counts", panel);
+            counts.gameObject.AddComponent<LayoutElement>().preferredHeight = 44;
+            var hl = counts.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hl.spacing = 8;
+            hl.childAlignment = TextAnchor.MiddleCenter;
+            hl.childControlWidth = true;
+            hl.childControlHeight = true;
+            hl.childForceExpandWidth = true;
+            hl.childForceExpandHeight = true;
+            countBgs.Clear();
+            for (int n = Sandbox.MinPlayers; n <= Sandbox.MaxPlayers; n++)
+            {
+                int count = n;
+                var b = UIKit.FlatButton(counts, "P" + n, n + "P", 26, Theme.TabIdle, Theme.White, () => SelectCount(count));
+                countBgs[n] = (Image)b.targetGraphic;
+            }
+
+            warning = Line(panel, "", 20, Theme.Hex("#E6BE28"), 26);
+
+            var buttons = UIKit.Rect("Buttons", panel);
+            buttons.gameObject.AddComponent<LayoutElement>().preferredHeight = 50;
+            var bl = buttons.gameObject.AddComponent<HorizontalLayoutGroup>();
+            bl.spacing = 12;
+            bl.childControlWidth = true;
+            bl.childControlHeight = true;
+            bl.childForceExpandWidth = true;
+            bl.childForceExpandHeight = true;
+            start = UIKit.GameButton(buttons, "Start", "START", 30, () =>
+            {
+                Close();
+                Sandbox.Start(players);
+            });
+            UIKit.GameButton(buttons, "Cancel", "CANCEL", 30, Close);
+
+            blocker.gameObject.SetActive(false);
+        }
+
+        private static Text Line(RectTransform parent, string s, int size, Color color, float height)
+        {
+            var t = UIKit.Text(parent, "Text", s, size, color, TextAnchor.MiddleCenter);
+            t.gameObject.AddComponent<LayoutElement>().preferredHeight = height;
+            return t;
+        }
+    }
+
+    /// <summary>Acces a la partie de test : tuile dans le menu PLAY, et bouton de secours sur l'ecran "Authorizing...".</summary>
+    internal static class SandboxButtons
+    {
+        private static Button authFallback;
+        private static float notAuthorizedSince = -1f;
+
+        /// <summary>
+        /// Ajoute une 3e grande tuile "OFFLINE TEST" au menu qui s'ouvre avec PLAY (a cote de Casual et Custom Games).
+        /// Les deux tuiles existantes glissent un peu a gauche pour laisser la place sans toucher au chat global.
+        /// </summary>
+        public static void InjectPlayMenu()
+        {
+            var mm = Matchmaking.Instance;
+            if (mm == null || mm.gameModeSelector == null) return;
+            var screen = mm.gameModeSelector.transform;
+            if (screen.Find("QolOfflineTest") != null) return;
+            var custom = screen.Find("CustomGames") as RectTransform;
+            var casual = screen.Find("CasualMode") as RectTransform;
+            if (custom == null || casual == null)
+            {
+                Plugin.Log.LogWarning("Play menu tiles not found, the offline test game stays in the settings panel.");
+                return;
+            }
+
+            casual.anchoredPosition += new Vector2(-60f, 0f);
+            custom.anchoredPosition += new Vector2(-60f, 0f);
+
+            var go = Object.Instantiate(custom.gameObject, screen, false);
+            go.name = "QolOfflineTest";
+            var rt = (RectTransform)go.transform;
+            rt.anchoredPosition = new Vector2(custom.anchoredPosition.x + custom.sizeDelta.x + 60f, (casual.anchoredPosition.y + custom.anchoredPosition.y) / 2f);
+
+            var bg = go.GetComponent<Image>();
+            if (bg != null) bg.color = Theme.Hex("#1F6F78E6");
+
+            var btn = go.GetComponent<Button>();
+            btn.onClick = new Button.ButtonClickedEvent();
+            btn.onClick.AddListener(SandboxDialog.Open);
+
+            var title = go.transform.Find("Image/Text")?.GetComponent<Text>();
+            if (title != null) title.text = "OFFLINE TEST";
+            var info = go.transform.Find("txtInfo")?.GetComponent<Text>();
+            if (info != null) info.text = "Try " + ModInfo.Name + " in a fake local game with 5 to 10 players. You are offline while testing.";
+
+            var device = go.transform.Find("images/device")?.GetComponent<Image>();
+            if (device != null)
+            {
+                device.sprite = PixelArt.QolIcon();
+                device.preserveAspect = true;
+                device.rectTransform.sizeDelta = new Vector2(112f, 112f);
+                device.rectTransform.anchoredPosition = new Vector2(120f, 40f);
+            }
+            Plugin.Log.LogInfo("Offline test tile added to the play menu.");
+        }
+
+        /// <summary>Le menu reste cache tant que le serveur n'a pas authentifie : bouton de secours dans l'overlay.</summary>
+        public static void Tick()
+        {
+            var nm = NetworkManager.Instance;
+            bool show = nm != null && !nm.IsAuthorized && Sandbox.CanStart
+                && PlayManager.Instance == null && SceneManager.GetSceneByName(Scenes.MAINMENU).isLoaded;
+            if (!show)
+            {
+                notAuthorizedSince = -1f;
+                if (authFallback != null && authFallback.gameObject.activeSelf) authFallback.gameObject.SetActive(false);
+                return;
+            }
+            // Seulement si la connexion traine : pas pendant les quelques secondes d'une connexion normale.
+            if (notAuthorizedSince < 0f) notAuthorizedSince = Time.unscaledTime;
+            if (Time.unscaledTime - notAuthorizedSince < 8f) return;
+            if (authFallback == null)
+            {
+                authFallback = UIKit.GameButton(Overlay.Root, "QolAuthSandbox", "OFFLINE TEST GAME", 26, SandboxDialog.Open);
+                ((RectTransform)authFallback.transform).Place(new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 64f), new Vector2(300f, 50f));
+            }
+            if (!authFallback.gameObject.activeSelf) authFallback.gameObject.SetActive(true);
+        }
+    }
+}

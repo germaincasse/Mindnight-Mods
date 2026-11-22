@@ -1,0 +1,142 @@
+using System.IO;
+using BepInEx;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+
+// Version de fichier lue par le launcher pour afficher la version installee.
+[assembly: System.Reflection.AssemblyVersion(QualityOfLife.ModInfo.Version)]
+[assembly: System.Reflection.AssemblyFileVersion(QualityOfLife.ModInfo.Version)]
+
+namespace QualityOfLife
+{
+    internal static class ModInfo
+    {
+        public const string Guid = "plimpton.mindnight.qualityoflife";
+        public const string Name = "QualityOfLife";
+        public const string Author = "Plimpton";
+        public const string Version = "0.3.0";
+        public const string KofiUrl = "https://ko-fi.com/germaincasse";
+        public const string RepoUrl = "https://github.com/germaincasse/Mindnight-Mods";
+    }
+
+    [BepInPlugin(ModInfo.Guid, "QualityOfLife", ModInfo.Version)]
+    public class Plugin : BaseUnityPlugin
+    {
+        internal static Plugin Instance;
+        internal static ManualLogSource Log;
+        internal static string DataDir;
+
+        private void Awake()
+        {
+            Instance = this;
+            Log = Logger;
+            DataDir = Path.Combine(Paths.ConfigPath, "QualityOfLife");
+            MigrateFromDossier();
+            Directory.CreateDirectory(DataDir);
+
+            Settings.Bind(Config);
+            Settings.Changed += Features.RefreshAll;
+
+            new Harmony(ModInfo.Guid).PatchAll(typeof(Plugin).Assembly);
+            Log.LogInfo($"{ModInfo.Name} {ModInfo.Version} by {ModInfo.Author} loaded.");
+        }
+
+        private bool loggedUpdate;
+        private float nextRequestCheck;
+
+        /// <summary>Le mod s'appelait "Dossier" : on reprend ses reglages et ses donnees une seule fois.</summary>
+        private void MigrateFromDossier()
+        {
+            try
+            {
+                string oldCfg = Path.Combine(Paths.ConfigPath, "plimpton.mindnight.dossier.cfg");
+                if (File.Exists(oldCfg))
+                {
+                    if (!File.Exists(Config.ConfigFilePath))
+                    {
+                        File.Copy(oldCfg, Config.ConfigFilePath);
+                        Config.Reload();
+                        Log.LogInfo("Settings imported from the old Dossier mod.");
+                    }
+                    File.Delete(oldCfg);
+                }
+                string oldDir = Path.Combine(Paths.ConfigPath, "Dossier");
+                if (Directory.Exists(oldDir) && !Directory.Exists(DataDir)) Directory.Move(oldDir, DataDir);
+                MoveFolder(Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments), "MINDNIGHT Dossier"), ExportFeature.Folder);
+            }
+            catch (System.Exception e)
+            {
+                Log.LogWarning("Migration from Dossier failed: " + e.Message);
+            }
+        }
+
+        /// <summary>Deplace le contenu d'un dossier vers un autre (fusion si les deux existent), puis supprime l'ancien.</summary>
+        private static void MoveFolder(string from, string to)
+        {
+            if (!Directory.Exists(from)) return;
+            if (!Directory.Exists(to))
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            foreach (var f in Directory.GetFiles(from))
+            {
+                string dest = Path.Combine(to, Path.GetFileName(f));
+                if (!File.Exists(dest)) File.Move(f, dest);
+            }
+            if (Directory.GetFileSystemEntries(from).Length == 0) Directory.Delete(from);
+        }
+
+        private void Update()
+        {
+            if (!loggedUpdate)
+            {
+                loggedUpdate = true;
+                Log.LogInfo("Update loop running.");
+            }
+            if (Input.GetKeyDown(Settings.PanelKey.Value) && !InputGuard.Typing)
+            {
+                Features.Safe("settings panel", SettingsPanel.Toggle);
+            }
+
+            // Capture a la demande par fichier (outils de test : pas besoin de donner le focus au jeu).
+            bool fileRequest = false;
+            if (Time.unscaledTime >= nextRequestCheck)
+            {
+                nextRequestCheck = Time.unscaledTime + 1f;
+                // Commandes de test par fichier : screenshot | panel | sandbox | endgame
+                string req = Path.Combine(DataDir, "command.request");
+                if (File.Exists(req))
+                {
+                    string cmd = "";
+                    try { cmd = File.ReadAllText(req).Trim().ToLowerInvariant(); File.Delete(req); } catch { }
+                    Log.LogInfo("Test command: " + cmd);
+                    if (cmd == "screenshot" || cmd == "") fileRequest = true;
+                    else if (cmd == "panel") Features.Safe("cmd panel", SettingsPanel.Toggle);
+                    else if (cmd == "sandbox") Features.Safe("cmd sandbox", SandboxDialog.Open);
+                    else if (cmd.StartsWith("sandbox ")) Features.Safe("cmd sandbox n", () => Sandbox.Start(int.Parse(cmd.Substring(8))));
+                    else if (cmd == "endgame") Features.Safe("cmd endgame", Sandbox.EndGameNow);
+                }
+            }
+
+            if (fileRequest || Input.GetKeyDown(Settings.ScreenshotKey.Value))
+            {
+                string dir = Path.Combine(DataDir, "screenshots");
+                Directory.CreateDirectory(dir);
+                string file = Path.Combine(dir, System.DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".png");
+                ScreenCapture.CaptureScreenshot(file);
+                Log.LogInfo("Screenshot: " + file);
+            }
+
+            Features.Tick();
+            Store.Tick();
+            Toast.Tick();
+        }
+
+        private void OnApplicationQuit()
+        {
+            Store.SaveNow();
+        }
+    }
+}
