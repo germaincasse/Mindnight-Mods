@@ -183,6 +183,40 @@ namespace MindnightModsLauncher
             Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
         }
 
+        /// <summary>
+        /// Supprime les anciennes copies du launcher posees a cote de celui-ci (ex. "MindnightModsLauncher (1).exe"
+        /// d'un ancien telechargement, ou l'ancien nom MindnightLauncher.exe), si elles sont plus anciennes.
+        /// </summary>
+        public static int RemoveOldLaunchers()
+        {
+            int removed = 0;
+            try
+            {
+                string self = Path.GetFullPath(ExePath);
+                string dir = Path.GetDirectoryName(self);
+                foreach (var pattern in new[] { "MindnightModsLauncher*.exe", "MindnightLauncher*.exe" })
+                {
+                    foreach (var f in Directory.GetFiles(dir, pattern))
+                    {
+                        if (string.Equals(Path.GetFullPath(f), self, StringComparison.OrdinalIgnoreCase)) continue;
+                        try
+                        {
+                            var info = FileVersionInfo.GetVersionInfo(f);
+                            if (info.ProductName != "MINDNIGHT Mods Launcher" && !Path.GetFileName(f).StartsWith("MindnightLauncher", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (Version.TryParse(info.FileVersion, out var v) && v >= Info.Version) continue; // plus recente : on n'y touche pas
+                            File.Delete(f);
+                            removed++;
+                        }
+                        catch { } // en cours d'utilisation ou protegee : tant pis
+                    }
+                }
+                foreach (var leftover in Directory.GetFiles(dir, "MindnightModsLauncher*.exe.new"))
+                    try { File.Delete(leftover); removed++; } catch { }
+            }
+            catch { }
+            return removed;
+        }
+
         public static void CleanupAfterSelfUpdate()
         {
             try
@@ -378,6 +412,46 @@ namespace MindnightModsLauncher
         }
 
         /// <summary>Supprime les anciens fichiers listes par le manifeste (et leur dossier s'il devient vide).</summary>
+        /// <summary>Anciens fichiers de mods connus du launcher (le mod "Dossier", renomme QualityOfLife).</summary>
+        public static readonly string[] KnownObsolete = { "Dossier/Dossier.dll" };
+
+        /// <summary>
+        /// Nettoie les restes d'anciennes versions dans BepInEx/plugins : anciens mods renommes, telechargements
+        /// interrompus (.download), anciennes DLL desactivees alors que le mod est active.
+        /// </summary>
+        public static int CleanupOldFiles(string gameDir, Manifest m)
+        {
+            int removed = 0;
+            string plugins = Path.GetFullPath(Path.Combine(gameDir, "BepInEx", "plugins"));
+            if (!Directory.Exists(plugins)) return 0;
+            var obsolete = new List<string>(KnownObsolete);
+            if (m != null) obsolete.AddRange(m.Obsolete);
+            foreach (var rel in obsolete)
+            {
+                string p = Path.GetFullPath(Path.Combine(plugins, rel));
+                if (!p.StartsWith(plugins, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    if (File.Exists(p)) { File.Delete(p); removed++; }
+                    string dir = Path.GetDirectoryName(p);
+                    if (dir != plugins && Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
+                }
+                catch { }
+            }
+            try
+            {
+                foreach (var f in Directory.GetFiles(plugins, "*.download", SearchOption.AllDirectories))
+                    try { File.Delete(f); removed++; } catch { }
+            }
+            catch { }
+            foreach (var mod in KnownMods.All)
+            {
+                string dll = ModPath(gameDir, mod), off = DisabledPath(gameDir, mod);
+                if (File.Exists(dll) && File.Exists(off)) try { File.Delete(off); removed++; } catch { }
+            }
+            return removed;
+        }
+
         public static int RemoveObsolete(string gameDir, Manifest m)
         {
             int removed = 0;

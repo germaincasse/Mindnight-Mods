@@ -1,5 +1,5 @@
-# Genere l'icone du launcher : remix du logo MINDNIGHT (le "M" glitch, extrait de MINDNIGHT.exe),
-# passe en blanc sur un carre sombre, avec le coeur QualityOfLife en bas a droite.
+# Genere l'icone du launcher : le logo MINDNIGHT (le "M" glitch, extrait de MINDNIGHT.exe), en blanc sur fond noir,
+# tourne de 90 degres dans le sens anti-horaire pour former un sigma majuscule.
 # Sorties : Launcher/Resources/launcher.ico (16 a 256 px) et launcher.png (256 px).
 param([string]$GameExe = "C:\Program Files (x86)\Steam\steamapps\common\MINDNIGHT\MINDNIGHT.exe")
 $ErrorActionPreference = "Stop"
@@ -34,52 +34,15 @@ for ($y = 0; $y -lt $logo.Height; $y++) {
     }
 }
 
-# 3. Composition 256 px : carre sombre a coins pixel, logo, coeur
+# 3. Composition 256 px : fond noir, logo du jeu tourne de 90 degres dans le sens anti-horaire (le "M" devient un sigma)
+$logo.RotateFlip([System.Drawing.RotateFlipType]::Rotate270FlipNone)
 $size = 256
 $img = New-Object System.Drawing.Bitmap $size, $size
 $g = [System.Drawing.Graphics]::FromImage($img)
-$g.Clear([System.Drawing.Color]::Transparent)
+$g.Clear([System.Drawing.Color]::Black)
 $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
 $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-$dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 22, 26))
-$edge = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 70, 70, 78))
-$m = 8; $c = 24  # marge et taille des coins "pixel"
-$g.FillRectangle($edge, $m + $c, $m, $size - 2 * ($m + $c), $size - 2 * $m)
-$g.FillRectangle($edge, $m, $m + $c, $size - 2 * $m, $size - 2 * ($m + $c))
-$g.FillRectangle($edge, $m + $c / 2, $m + $c / 2, $size - 2 * $m - $c, $size - 2 * $m - $c)
-$t = 8
-$g.FillRectangle($dark, $m + $c, $m + $t, $size - 2 * ($m + $c), $size - 2 * ($m + $t))
-$g.FillRectangle($dark, $m + $t, $m + $c, $size - 2 * ($m + $t), $size - 2 * ($m + $c))
-$g.FillRectangle($dark, $m + $c / 2 + $t / 2, $m + $c / 2 + $t / 2, $size - 2 * $m - $c - $t, $size - 2 * $m - $c - $t)
-$g.DrawImage($logo, 4, -6, 248, 248)
-
-$rows = @(
-    "...kkk...kkk...",
-    "..krrrk.krrrk..",
-    ".krhhrrrrrrrrk.",
-    ".krhrrrwrrrrrk.",
-    ".krrrrrwrrrrrk.",
-    ".krrrwwwwwrrrk.",
-    "..krrrrwrrrrk..",
-    "...krrrwrrrk...",
-    "....krrrrrk....",
-    ".....krrrk.....",
-    "......krk......",
-    ".......k......."
-)
-$pal = @{
-    'k' = [System.Drawing.Color]::FromArgb(255, 18, 18, 18)
-    'r' = [System.Drawing.Color]::FromArgb(255, 237, 28, 37)
-    'h' = [System.Drawing.Color]::FromArgb(255, 255, 138, 138)
-    'w' = [System.Drawing.Color]::White
-}
-$px = 6; $hx = $size - 15 * $px - 14; $hy = $size - 12 * $px - 14
-for ($y = 0; $y -lt $rows.Count; $y++) {
-    for ($x = 0; $x -lt $rows[$y].Length; $x++) {
-        $ch = [string]$rows[$y][$x]
-        if ($pal.ContainsKey($ch)) { $g.FillRectangle((New-Object System.Drawing.SolidBrush $pal[$ch]), $hx + $x * $px, $hy + $y * $px, $px, $px) }
-    }
-}
+$g.DrawImage($logo, 0, 0, $size, $size)
 $g.Dispose()
 $img.Save((Join-Path $res "launcher.png"), [System.Drawing.Imaging.ImageFormat]::Png)
 

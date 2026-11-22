@@ -61,6 +61,7 @@ namespace MindnightModsLauncher
             Info.JustUpdated = Array.IndexOf(args, "--updated") >= 0;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             Updater.CleanupAfterSelfUpdate();
+            Updater.RemoveOldLaunchers();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new LauncherForm());

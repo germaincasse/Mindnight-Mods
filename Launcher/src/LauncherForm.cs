@@ -174,16 +174,35 @@ namespace MindnightModsLauncher
             // Lien GitHub
             widgets.Add(new Widget
             {
-                Rect = new RectangleF(40, 514, 300, 18),
+                Rect = new RectangleF(40, 514, 500, 18),
                 Click = () => OpenUrl(Info.RepoUrl),
                 Draw = (g, w) =>
                 {
                     string v = "launcher v" + Info.VersionText + "  ";
                     Pixel.DrawText(g, v, 16, Pixel.TextDim, w.Rect.X, w.Rect.Y);
-                    var s = Pixel.Measure(g, v, 16);
-                    Pixel.DrawText(g, "[github]", 16, w.Hover ? Color.White : Pixel.Link, w.Rect.X + s.Width, w.Rect.Y);
+                    float x = w.Rect.X + Pixel.Measure(g, v, 16).Width;
+                    LauncherUpdateState(out string state, out Color color);
+                    Pixel.DrawText(g, state + "  ", 16, color, x, w.Rect.Y);
+                    x += Pixel.Measure(g, state + "  ", 16).Width;
+                    Pixel.DrawText(g, "[github]", 16, w.Hover ? Color.White : Pixel.Link, x, w.Rect.Y);
                 },
             });
+        }
+
+        private bool checkedForUpdates;
+
+        /// <summary>Etat du launcher par rapport a la derniere release GitHub.</summary>
+        private void LauncherUpdateState(out string text, out Color color)
+        {
+            if (!checkedForUpdates) { text = "(checking...)"; color = Pixel.TextDim; return; }
+            if (manifest == null || !Version.TryParse(manifest.LauncherVersion ?? "", out var latest))
+            {
+                text = "(can't check for updates)";
+                color = Pixel.TextDim;
+                return;
+            }
+            if (latest > Info.Version) { text = "(update available: v" + manifest.LauncherVersion + ", restart to install)"; color = Pixel.Warn; }
+            else { text = "(up to date)"; color = Pixel.Agent; }
         }
 
         private void DrawClose(Graphics g, Widget w)
@@ -412,10 +431,13 @@ namespace MindnightModsLauncher
             try
             {
                 manifest = Updater.FetchManifest();
+                checkedForUpdates = true;
             }
             catch (Exception ex)
             {
+                checkedForUpdates = true;
                 manifest = null;
+                if (!Updater.IsGameRunning()) try { Updater.CleanupOldFiles(gameDir, null); } catch { }
                 Debug.WriteLine(ex.Message);
                 // GitHub injoignable : le launcher installe la copie du mod qu'il embarque.
                 if (modsEnabled) EnsureMods();
@@ -596,6 +618,7 @@ namespace MindnightModsLauncher
                 Updater.SetModsEnabled(gameDir, true);
             }
             int updated = Updater.RemoveObsolete(gameDir, manifest);
+            Updater.CleanupOldFiles(gameDir, manifest);
             var updatedFrom = new Dictionary<string, string>();
             foreach (var m in manifest.Mods)
             {
