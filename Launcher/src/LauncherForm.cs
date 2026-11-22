@@ -198,7 +198,7 @@ namespace MindnightModsLauncher
             if (manifest == null || !Version.TryParse(manifest.LauncherVersion ?? "", out var latest))
             {
                 text = "(can't check for updates)";
-                color = Pixel.TextDim;
+                color = Pixel.Hacker;
                 return;
             }
             if (latest > Info.Version) { text = "(update available: v" + manifest.LauncherVersion + ", restart to install)"; color = Pixel.Warn; }
