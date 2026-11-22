@@ -10,7 +10,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BEPINEX_VERSION="__BEPINEX_VERSION__"
 QOL_VERSION="__QOL_VERSION__"
-PAYLOAD_VERSION="__PAYLOAD_VERSION__"
+MOREGAMEMODES_VERSION="__MOREGAMEMODES_VERSION__"
 APP_ID="667870"
 TITLE="MINDNIGHT Mods Launcher"
 
@@ -97,26 +97,26 @@ ui_menu() {
     esac
 }
 
-# ui_mods : choix des mods a installer -> WANT_QOL / WANT_PAYLOAD (1/0) ; retourne 1 si annule
+# ui_mods : choix des mods a installer -> WANT_QOL / WANT_MOREGAMEMODES (1/0) ; retourne 1 si annule
 ui_mods() {
-    local qol="Quality Of Life  (notes, tags, hammer, flags, chat tools)" pay="Payload  (MAINFRAME game mode, every player needs it)" out=""
-    WANT_QOL=1; WANT_PAYLOAD=1
+    local qol="Quality Of Life  (notes, tags, hammer, flags, chat tools)" mgm="More Gamemodes  (Payload and Alphas game modes, every player needs it)" out=""
+    WANT_QOL=1; WANT_MOREGAMEMODES=1
     case "$GUI" in
         osascript)
-            out="$(osascript -e "choose from list {\"$qol\", \"$pay\"} with title \"$TITLE\" with prompt \"Mods to install (Cmd-click to change the selection):\" default items {\"$qol\", \"$pay\"} with multiple selections allowed and empty selection allowed" 2>/dev/null)" || return 1
+            out="$(osascript -e "choose from list {\"$qol\", \"$mgm\"} with title \"$TITLE\" with prompt \"Mods to install (Cmd-click to change the selection):\" default items {\"$qol\", \"$mgm\"} with multiple selections allowed and empty selection allowed" 2>/dev/null)" || return 1
             [ "$out" = "false" ] && return 1 ;;
         zenity)
-            out="$(zenity --list --checklist --title="$TITLE" --width=600 --height=260 --text="Mods to install:" --column="" --column="Mod" TRUE "$qol" TRUE "$pay" --separator="|" 2>/dev/null)" || return 1 ;;
+            out="$(zenity --list --checklist --title="$TITLE" --width=600 --height=260 --text="Mods to install:" --column="" --column="Mod" TRUE "$qol" TRUE "$mgm" --separator="|" 2>/dev/null)" || return 1 ;;
         kdialog)
-            out="$(kdialog --title "$TITLE" --checklist "Mods to install:" qol "$qol" on payload "$pay" on 2>/dev/null)" || return 1
-            out="$(printf '%s' "$out" | sed 's/qol/Quality Of Life/; s/payload/Payload/')" ;;
+            out="$(kdialog --title "$TITLE" --checklist "Mods to install:" qol "$qol" on mgm "$mgm" on 2>/dev/null)" || return 1
+            out="$(printf '%s' "$out" | sed 's/qol/Quality Of Life/; s/mgm/More Gamemodes/')" ;;
         *)
             ui_ask "Install Quality Of Life (notes, tags, hammer, flags, chat tools)?" "yes" "no" || WANT_QOL=0
-            ui_ask "Install Payload (MAINFRAME game mode, every player needs it)?" "yes" "no" || WANT_PAYLOAD=0
+            ui_ask "Install More Gamemodes (Payload and Alphas game modes, every player needs it)?" "yes" "no" || WANT_MOREGAMEMODES=0
             return 0 ;;
     esac
     printf '%s' "$out" | grep -q "Quality Of Life" || WANT_QOL=0
-    printf '%s' "$out" | grep -q "Payload" || WANT_PAYLOAD=0
+    printf '%s' "$out" | grep -q "More Gamemodes" || WANT_MOREGAMEMODES=0
     return 0
 }
 
@@ -297,10 +297,13 @@ build_status() {
         add_ok "Quality Of Life v$(mod_version "$d/QualityOfLife") installed."
         [ "$(mod_version "$d/QualityOfLife")" != "$QOL_VERSION" ] && add_tip "This package has v$QOL_VERSION: 'Install / update' updates it."
     else STATUS="$STATUS[  ]  Quality Of Life is not installed (this package: v$QOL_VERSION)."$'\n'; fi
-    if [ -f "$d/Payload/Payload.dll" ]; then
-        add_ok "Payload v$(mod_version "$d/Payload") installed."
-        [ "$(mod_version "$d/Payload")" != "$PAYLOAD_VERSION" ] && add_tip "This package has v$PAYLOAD_VERSION: 'Install / update' updates it."
-    else STATUS="$STATUS[  ]  Payload is not installed (optional, this package: v$PAYLOAD_VERSION)."$'\n'; fi
+    if [ -f "$d/MoreGamemodes/MoreGamemodes.dll" ]; then
+        add_ok "More Gamemodes v$(mod_version "$d/MoreGamemodes") installed."
+        [ "$(mod_version "$d/MoreGamemodes")" != "$MOREGAMEMODES_VERSION" ] && add_tip "This package has v$MOREGAMEMODES_VERSION: 'Install / update' updates it."
+    else STATUS="$STATUS[  ]  More Gamemodes is not installed (optional, this package: v$MOREGAMEMODES_VERSION)."$'\n'; fi
+    if [ -d "$d/Payload" ]; then   # ancien nom de More Gamemodes
+        add_bad "The old Payload mod (now part of More Gamemodes) is still installed."; add_tip "'Install / update' removes it."
+    fi
     if launch_option_set; then add_ok "Steam launch option is set: Steam starts the game with the mods."
     else add_bad "Steam launch option is not set: without it the mods do NOT load."; add_tip "'Install / update' sets it for you (Steam must be closed)."; fi
     return 0
@@ -349,6 +352,7 @@ install_mods() {
 
     mkdir -p "$GAME/BepInEx/plugins"
     rm -rf "$GAME/BepInEx/plugins/Dossier" 2>/dev/null                 # ancien nom de Quality Of Life
+    rm -rf "$GAME/BepInEx/plugins/Payload" 2>/dev/null                 # ancien nom de More Gamemodes
     find "$GAME/BepInEx/plugins" -name "*.download" -delete 2>/dev/null  # restes de telechargements
     local done_list=""
     if [ "$WANT_QOL" = "1" ]; then
@@ -356,11 +360,11 @@ install_mods() {
         cp -f "$HERE/mods/QualityOfLife.dll" "$GAME/BepInEx/plugins/QualityOfLife/" && printf '%s' "$QOL_VERSION" > "$GAME/BepInEx/plugins/QualityOfLife/version.txt"
         done_list="$done_list- Quality Of Life v$QOL_VERSION"$'\n'
     else rm -rf "$GAME/BepInEx/plugins/QualityOfLife"; fi
-    if [ "$WANT_PAYLOAD" = "1" ]; then
-        mkdir -p "$GAME/BepInEx/plugins/Payload"
-        cp -f "$HERE/mods/Payload.dll" "$GAME/BepInEx/plugins/Payload/" && printf '%s' "$PAYLOAD_VERSION" > "$GAME/BepInEx/plugins/Payload/version.txt"
-        done_list="$done_list- Payload v$PAYLOAD_VERSION"$'\n'
-    else rm -rf "$GAME/BepInEx/plugins/Payload"; fi
+    if [ "$WANT_MOREGAMEMODES" = "1" ]; then
+        mkdir -p "$GAME/BepInEx/plugins/MoreGamemodes"
+        cp -f "$HERE/mods/MoreGamemodes.dll" "$GAME/BepInEx/plugins/MoreGamemodes/" && printf '%s' "$MOREGAMEMODES_VERSION" > "$GAME/BepInEx/plugins/MoreGamemodes/version.txt"
+        done_list="$done_list- More Gamemodes v$MOREGAMEMODES_VERSION"$'\n'
+    else rm -rf "$GAME/BepInEx/plugins/MoreGamemodes"; fi
 
     LAUNCH_MSG=""
     set_launch_option_flow
@@ -374,6 +378,7 @@ Start MINDNIGHT from Steam: 'Quality Of Life ... loaded' at the bottom of the ma
 uninstall_mods() {
     game_running && die "MINDNIGHT is running: close it first."
     ui_ask "Remove BepInEx and every mod from MINDNIGHT? The game goes back to vanilla." "Uninstall" "Cancel" || return 0
+    # tout BepInEx/plugins part avec BepInEx, y compris l'ancien dossier Payload (ancien nom de More Gamemodes)
     rm -rf "$GAME/BepInEx" "$GAME/run_bepinex.sh" "$GAME/$DOORSTOP_LIB" "$GAME/.doorstop_version" "$GAME/changelog.txt"
     local msg="BepInEx and the mods were removed: MINDNIGHT is vanilla again."
     if write_launch_option ""; then msg="$msg The Steam launch option was cleared too."
@@ -439,7 +444,7 @@ case "$ACTION" in
         [ -z "$GUI" ] && print_status
         if [ "$PROBLEMS" -eq 0 ]; then header="Everything is ready: start MINDNIGHT from Steam."; else header="Something is not ready yet ($PROBLEMS). 'Install / update' fixes it."; fi
         if [ -n "$GUI" ]; then
-            menu_text="MINDNIGHT Mods  -  Quality Of Life v$QOL_VERSION, Payload v$PAYLOAD_VERSION, BepInEx $BEPINEX_VERSION
+            menu_text="MINDNIGHT Mods  -  Quality Of Life v$QOL_VERSION, More Gamemodes v$MOREGAMEMODES_VERSION, BepInEx $BEPINEX_VERSION
 
 $STATUS
 $header"

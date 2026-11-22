@@ -1,0 +1,155 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
+using Mindnight;
+using UnityEngine;
+
+namespace MoreGamemodes
+{
+    /// <summary>
+    /// Messages codes des modes de jeu, de la forme "[PREFIXE] XXXXXXXXXXXXXXXX" (16 caracteres illisibles, meme taille
+    /// pour tous). Contenu : un type de message et deux octets de donnees, masques par une cle commune a tous les mods
+    /// (le but est que les messages soient illisibles, pas incassables).
+    /// </summary>
+    internal sealed class Codec
+    {
+        private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        private const byte Magic = 0xA5;
+        private static readonly System.Random rng = new System.Random();
+
+        public readonly string Prefix;
+        private readonly string key;
+        private readonly byte maxKind;
+
+        public Codec(string prefix, string sharedKey, byte maxKind)
+        {
+            Prefix = prefix;
+            key = sharedKey;
+            this.maxKind = maxKind;
+        }
+
+        /// <summary>4 octets aleatoires + 6 octets masques : magie, type, deux donnees, deux octets de bourrage.</summary>
+        public string Encode(byte kind, byte d0, byte d1)
+        {
+            var nonce = new byte[4];
+            rng.NextBytes(nonce);
+            var plain = new byte[6];
+            rng.NextBytes(plain);
+            plain[0] = Magic;
+            plain[1] = kind;
+            plain[2] = d0;
+            plain[3] = d1;
+            var ks = KeyStream(nonce);
+            var bytes = new byte[10];
+            Array.Copy(nonce, bytes, 4);
+            for (int i = 0; i < 6; i++) bytes[4 + i] = (byte)(plain[i] ^ ks[i]);
+            return Prefix + Base32(bytes);
+        }
+
+        public bool Decode(string message, out byte kind, out byte d0, out byte d1)
+        {
+            kind = d0 = d1 = 0;
+            if (message == null || !message.StartsWith(Prefix)) return false;
+            var bytes = FromBase32(message.Substring(Prefix.Length).Trim());
+            if (bytes == null || bytes.Length != 10) return false;
+            var nonce = new byte[4];
+            Array.Copy(bytes, nonce, 4);
+            var ks = KeyStream(nonce);
+            var plain = new byte[6];
+            for (int i = 0; i < 6; i++) plain[i] = (byte)(bytes[4 + i] ^ ks[i]);
+            if (plain[0] != Magic || plain[1] > maxKind) return false;
+            kind = plain[1];
+            d0 = plain[2];
+            d1 = plain[3];
+            return true;
+        }
+
+        private byte[] KeyStream(byte[] nonce)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var k = Encoding.UTF8.GetBytes(key);
+                var buf = new byte[k.Length + nonce.Length];
+                Array.Copy(k, buf, k.Length);
+                Array.Copy(nonce, 0, buf, k.Length, nonce.Length);
+                return sha.ComputeHash(buf);
+            }
+        }
+
+        private static string Base32(byte[] data)
+        {
+            var sb = new StringBuilder();
+            int buffer = 0, bits = 0;
+            foreach (var b in data)
+            {
+                buffer = (buffer << 8) | b;
+                bits += 8;
+                while (bits >= 5)
+                {
+                    sb.Append(Alphabet[(buffer >> (bits - 5)) & 31]);
+                    bits -= 5;
+                }
+            }
+            if (bits > 0) sb.Append(Alphabet[(buffer << (5 - bits)) & 31]);
+            return sb.ToString();
+        }
+
+        private static byte[] FromBase32(string s)
+        {
+            var bytes = new List<byte>();
+            int buffer = 0, bits = 0;
+            foreach (char c in s.ToUpperInvariant())
+            {
+                int v = Alphabet.IndexOf(c);
+                if (v < 0) return null;
+                buffer = (buffer << 5) | v;
+                bits += 5;
+                if (bits >= 8)
+                {
+                    bytes.Add((byte)((buffer >> (bits - 8)) & 0xFF));
+                    bits -= 8;
+                }
+            }
+            return bytes.ToArray();
+        }
+    }
+
+    /// <summary>Outils de chat communs aux modes de jeu.</summary>
+    internal static class ChatOut
+    {
+        public const int MaxLength = 140; // limite du chat du jeu
+
+        /// <summary>Envoie un message comme si le joueur l'avait tape (le jeu refuse deux messages a moins de 0,25 s).</summary>
+        public static IEnumerator Send(string text)
+        {
+            var nm = NetworkManager.Instance;
+            if (nm == null || nm.gameSession == null) yield break;
+            while (Time.time - nm.gameSession.lastChatSend < 0.35f) yield return null;
+            nm.SendChat(text.Length <= MaxLength ? text : text.Substring(0, MaxLength));
+        }
+
+        /// <summary>Message + liste de noms, raccourcie avec "..." pour tenir dans les 140 caracteres du chat.</summary>
+        public static string Fit(string head, string listLabel, List<string> names, string tail)
+        {
+            if (listLabel == null || names.Count == 0) return head;
+            var sb = new StringBuilder(head + listLabel);
+            for (int i = 0; i < names.Count; i++)
+            {
+                string next = (i > 0 ? ", " : "") + names[i];
+                if (sb.Length + next.Length + tail.Length + 5 > MaxLength) { sb.Append(", ..."); break; }
+                sb.Append(next);
+            }
+            sb.Append(tail);
+            return sb.Length <= MaxLength ? sb.ToString() : sb.ToString().Substring(0, MaxLength);
+        }
+
+        /// <summary>Message local (rien n'est envoye), dans le chat de la partie.</summary>
+        public static void System(string text)
+        {
+            var pm = PlayManager.Instance;
+            if (pm != null && pm.ui != null && pm.ui.ChatControl != null) pm.ui.ChatControl.SystemMessage(text);
+        }
+    }
+}

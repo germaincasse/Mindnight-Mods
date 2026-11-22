@@ -13,6 +13,8 @@ namespace QualityOfLife
         public int Color;
         public int Number;
         public int Tag;
+        // Tag Alpha / Beta (mode Alphas du mod More Gamemodes) : 0 aucun, 1 Alpha, 2 Beta. Cumulable avec Tag.
+        public int Align;
         public string Notes = "";
         // Position de sa fiche (clic droit) une fois deplacee a la souris : coin haut gauche, unites de l'overlay
         public bool PopupPlaced;

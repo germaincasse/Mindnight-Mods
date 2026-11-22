@@ -32,7 +32,8 @@ namespace QualityOfLife
         public const string CatPlayers = "PLAYERS";
         public const string CatChat = "CHAT";
         public const string CatGame = "GAME";
-        public static readonly string[] Categories = { CatPlayers, CatChat, CatGame };
+        public const string CatMisc = "MISCELLANEOUS";
+        public static readonly string[] Categories = { CatPlayers, CatChat, CatGame, CatMisc };
 
         public static ConfigEntry<bool> PlayerNumbers;
         // Toujours actives : la fiche du clic droit (notes, tags), l'onglet NOTES, le filtre du chat,
@@ -76,7 +77,7 @@ namespace QualityOfLife
             GameTimer = Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration");
             GameModeBadge = Add(cfg, CatGame, "Game", "ModeBadge", true, "GAME MODE", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD)");
 
-            AuthFix = Add(cfg, CatGame, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
+            AuthFix = Add(cfg, CatMisc, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
 
             // Pas dans le panneau, seulement dans le fichier de config.
             ModPauseMenu = Hidden(cfg, "Game", "PauseMenu", true, "Escape in game opens the mod panel, with the sound sliders, instead of the game's menu.");

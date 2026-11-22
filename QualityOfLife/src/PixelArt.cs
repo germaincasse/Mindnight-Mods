@@ -142,6 +142,30 @@ namespace QualityOfLife
                 "offfffffo",
                 ".ooooooo.",
             },
+            new[] // 5 : agent sur (etoile)
+            {
+                ".ooooooo.",
+                "offfgfffo",
+                "offfgfffo",
+                "ogggggggo",
+                "offgggffo",
+                "offgfgffo",
+                "ofgfffgfo",
+                "offfffffo",
+                ".ooooooo.",
+            },
+            new[] // 6 : on l'aime bien (coeur)
+            {
+                ".ooooooo.",
+                "offfffffo",
+                "ofggfggfo",
+                "ofgggggfo",
+                "ofgggggfo",
+                "offgggffo",
+                "offfgfffo",
+                "offfffffo",
+                ".ooooooo.",
+            },
         };
 
         public static Sprite TagBadge(int tag)

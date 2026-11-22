@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace Payload
+namespace MoreGamemodes
 {
     /// <summary>
     /// Icone du role Payload, dans le style des icones de role du jeu (28x28) : carre vert des agents,

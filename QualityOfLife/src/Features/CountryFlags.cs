@@ -173,6 +173,18 @@ namespace QualityOfLife
 
         public static void Tick()
         {
+            if (boardDirty && boardFlags.Count > 0)
+            {
+                // nouveaux pseudos appris pendant que le leaderboard est ouvert
+                boardDirty = false;
+                boardFlags.RemoveAll(kv => kv.Key == null);
+                foreach (var kv in boardFlags) ApplyBoard(kv.Key, kv.Value);
+            }
+            if (namesSaveAt > 0f && Time.unscaledTime >= namesSaveAt)
+            {
+                namesSaveAt = -1f;
+                SaveNames();
+            }
             while (inFlight < 2 && queue.Count > 0 && Plugin.Instance != null)
             {
                 inFlight++;
@@ -202,13 +214,156 @@ namespace QualityOfLife
             Features.Safe("flags refresh", Refresh);
         }
 
+        // ------------------------------------------------------------------ annuaire pseudo -> SteamID
+
+        // Le leaderboard ne donne que des pseudos. On retient chaque paire pseudo / SteamID croisee ailleurs (chat
+        // global et son historique, lobbys, fins de partie, amis MINDNIGHT, joueurs croises) pour y afficher les drapeaux.
+        // Le pseudo MINDNIGHT est le nom Steam du joueur (envoye par le jeu a chaque connexion).
+        private static Dictionary<string, string> names;
+        private static float namesSaveAt = -1f;
+        private static float contactsScanAt = -100f;
+        private static string NamesPath => Path.Combine(Plugin.DataDir, "names.json");
+
+        private static void LoadNames()
+        {
+            names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!File.Exists(NamesPath)) return;
+                if (MiniJson.Read(File.ReadAllText(NamesPath)) is Dictionary<string, object> o)
+                    foreach (var kv in o)
+                        if (kv.Value is string id) names[kv.Key] = id;
+            }
+            catch { }
+        }
+
+        private static void SaveNames()
+        {
+            try
+            {
+                var o = new Dictionary<string, object>();
+                foreach (var kv in names) o[kv.Key] = kv.Value;
+                File.WriteAllText(NamesPath, MiniJson.Write(o));
+            }
+            catch { }
+        }
+
+        /// <summary>Retient qu'un pseudo appartient a ce compte Steam. weak : ne remplace pas un lien deja connu.</summary>
+        public static void Learn(string name, string steamId, bool weak = false)
+        {
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(steamId)) return;
+            if (!ulong.TryParse(steamId, out var v) || v == 0) return;
+            if (names == null) LoadNames();
+            name = name.Trim();
+            if (name.Length == 0) return;
+            if (names.TryGetValue(name, out var old) && (old == steamId || weak)) return;
+            names[name] = steamId;
+            namesSaveAt = Time.unscaledTime + 3f;
+            boardDirty = true;
+        }
+
+        public static string SteamIdOf(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (names == null) LoadNames();
+            return names.TryGetValue(name.Trim(), out var id) ? id : null;
+        }
+
+        /// <summary>Soi-meme, les amis de la liste MINDNIGHT, et les joueurs croises recemment dans MINDNIGHT (Steam les retient).</summary>
+        private static void LearnContacts()
+        {
+            if (Time.unscaledTime - contactsScanAt < 30f) return;
+            contactsScanAt = Time.unscaledTime;
+            try
+            {
+                Learn(MyName(), MyId());
+                var friends = AccountControl.Instance != null ? AccountControl.Instance.PlayerFriendList : null;
+                if (friends != null)
+                    foreach (var f in friends)
+                        if (f != null && ulong.TryParse(f.SteamId, out var fid)) LearnSteamUser(new CSteamID(fid));
+                var app = SteamUtils.GetAppID();
+                int n = SteamFriends.GetCoplayFriendCount();
+                for (int i = 0; i < n; i++)
+                {
+                    var id = SteamFriends.GetCoplayFriend(i);
+                    if (SteamFriends.GetFriendCoplayGame(id) == app) LearnSteamUser(id);
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Flags: Steam contacts: " + e.Message); }
+        }
+
+        private static void LearnSteamUser(CSteamID id)
+        {
+            // true : Steam ne connait pas encore son nom et va le chercher ; on l'aura au prochain passage
+            if (SteamFriends.RequestUserInformation(id, true)) return;
+            Learn(SteamFriends.GetFriendPersonaName(id), id.m_SteamID.ToString(), weak: true);
+        }
+
+        public static void OnGlobalChat(GlobalChatMessage msg)
+        {
+            if (msg != null) Learn(msg.Username, msg.SteamId);
+        }
+
+        // ------------------------------------------------------------------ leaderboard
+
+        // Lignes du leaderboard : drapeau et pseudo (le SteamID est recherche a chaque rafraichissement, car de
+        // nouveaux pseudos arrivent pendant que l'ecran est ouvert, par exemple avec l'historique du chat global).
+        private static readonly List<KeyValuePair<Image, string>> boardFlags = new List<KeyValuePair<Image, string>>();
+        private const float BoardFlagSpace = 36f;
+        private static bool boardDirty;
+
+        // Pays fixes dans le leaderboard. joshua.cunningham, americain, est decede : les devs ont choisi de le laisser
+        // dans le leaderboard au-dela des 6 mois d'inactivite apres lesquels les joueurs en disparaissent.
+        private static readonly Dictionary<string, string> FixedCountries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["joshua.cunningham"] = "us",
+        };
+
+        private static void ApplyBoard(Image img, string user)
+        {
+            if (!string.IsNullOrEmpty(user) && FixedCountries.TryGetValue(user.Trim(), out var cc)) ApplyCountry(img, Settings.CountryFlags.Value ? cc : null);
+            else Apply(img, SteamIdOf(user));
+        }
+
+        /// <summary>Drapeau a gauche du pseudo de chaque ligne du leaderboard, si on connait son compte Steam.</summary>
+        public static void OnLeaderboardEntry(LeaderboardEntryPanel panel, string user)
+        {
+            if (panel == null || panel.txtUser == null) return;
+            LearnContacts();
+            var txt = panel.txtUser;
+            var slot = txt.transform.Find("QolFlag");
+            Image img;
+            if (slot == null)
+            {
+                var m = txt.margin;
+                txt.margin = new Vector4(m.x + BoardFlagSpace, m.y, m.z, m.w);
+                var wrap = UIKit.Rect("QolFlag", txt.transform);
+                wrap.anchorMin = new Vector2(0f, 0.5f);
+                wrap.anchorMax = new Vector2(0f, 0.5f);
+                wrap.pivot = new Vector2(0f, 0.5f);
+                wrap.sizeDelta = new Vector2(26f, 20f);
+                wrap.anchoredPosition = new Vector2(m.x, 0f);
+                img = UIKit.Image(wrap, "Flag", null, Color.white);
+                img.rectTransform.Stretch();
+                img.raycastTarget = false;
+            }
+            else img = slot.GetComponentInChildren<Image>(true);
+
+            boardFlags.RemoveAll(kv => kv.Key == null || kv.Key == img);
+            boardFlags.Add(new KeyValuePair<Image, string>(img, user));
+            ApplyBoard(img, user);
+        }
+
         // ------------------------------------------------------------------ lobby
 
         public static void OnLobbyPanel(LobbyUserPanel panel, LobbyPlayer player)
         {
             if (panel == null || player == null) return;
             if (!string.IsNullOrEmpty(player.Nickname) && !string.IsNullOrEmpty(player.SteamId))
+            {
                 steamIdByName[player.Nickname] = player.SteamId;
+                Learn(player.Nickname, player.SteamId);
+            }
 
             var avatar = AvatarRef(panel);
             if (avatar == null) return;
@@ -280,7 +435,11 @@ namespace QualityOfLife
         /// <summary>Fin de partie : le jeu donne enfin les SteamID de tout le monde (utile en partie rapide).</summary>
         public static void OnGameEnd(GameEndPacket packet)
         {
-            if (packet?.PlayerIdentities == null || !realNames) return;
+            if (packet?.PlayerIdentities == null) return;
+            // Les vrais pseudos sont reveles a la fin de toute partie : on les retient pour le leaderboard.
+            foreach (var id in packet.PlayerIdentities)
+                if (id != null) Learn(id.Nickname, id.Steamid);
+            if (!realNames) return;
             foreach (var id in packet.PlayerIdentities)
                 if (!string.IsNullOrEmpty(id.Steamid)) steamIdBySlot[id.Slot] = id.Steamid;
             Refresh();
@@ -290,6 +449,8 @@ namespace QualityOfLife
         {
             lobbyFlags.RemoveAll(kv => kv.Key == null);
             foreach (var kv in lobbyFlags) Apply(kv.Key, kv.Value);
+            boardFlags.RemoveAll(kv => kv.Key == null);
+            foreach (var kv in boardFlags) ApplyBoard(kv.Key, kv.Value);
 
             if (!Game.Active) return;
             foreach (var kv in gameFlags)
@@ -326,6 +487,20 @@ namespace QualityOfLife
         {
             if (gameFoundPacket != null) CountryFlags.LastMatchType = gameFoundPacket.MatchType;
         }
+    }
+
+    [HarmonyPatch(typeof(LeaderboardEntryPanel), nameof(LeaderboardEntryPanel.UpdateLeaderBoardEntry))]
+    internal static class Patch_LeaderboardEntry
+    {
+        private static void Postfix(LeaderboardEntryPanel __instance, Mindnight.Packets.Serverbound.LeaderBoardEntry entry) =>
+            Features.Safe("leaderboard flag", () => CountryFlags.OnLeaderboardEntry(__instance, entry != null ? entry.User : null));
+    }
+
+    [HarmonyPatch(typeof(Mindnight.UI.Chat.ChatLog), nameof(Mindnight.UI.Chat.ChatLog.PrintGlobalChatMessage))]
+    internal static class Patch_GlobalChatNames
+    {
+        private static void Prefix(GlobalChatMessage chatMessage) =>
+            Features.Safe("chat names", () => CountryFlags.OnGlobalChat(chatMessage));
     }
 
     [HarmonyPatch(typeof(LobbyUserPanel), nameof(LobbyUserPanel.SetPlayer))]

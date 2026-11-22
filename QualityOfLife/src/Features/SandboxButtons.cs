@@ -15,8 +15,13 @@ namespace QualityOfLife
         private static readonly Dictionary<int, Image> countBgs = new Dictionary<int, Image>();
         private static readonly Dictionary<int, Button> countButtons = new Dictionary<int, Button>();
         private static readonly Dictionary<string, Image> modeBgs = new Dictionary<string, Image>();
-        private static GameObject payloadMode;
+        private static GameObject payloadMode, alphasMode;
         private static Text modeHint;
+        private static RectTransform roleRow;
+        private static readonly Dictionary<string, Image> roleBgs = new Dictionary<string, Image>();
+        private static readonly Dictionary<string, Button> roleButtons = new Dictionary<string, Button>();
+        // role choisi pour chaque mode (RANDOM par defaut)
+        private static readonly Dictionary<string, string> roleByMode = new Dictionary<string, string>();
         private static int players = 7;
         private static string mode = Sandbox.ModeDefault;
 
@@ -28,8 +33,9 @@ namespace QualityOfLife
             bool can = Sandbox.CanStart;
             start.interactable = can;
             warning.text = can ? "" : "Only available from the main menu, outside of a game.";
-            if (payloadMode != null) payloadMode.SetActive(SandboxBridge.PayloadAvailable);
-            if (mode == Sandbox.ModePayload && !SandboxBridge.PayloadAvailable) mode = Sandbox.ModeDefault;
+            if (payloadMode != null) payloadMode.SetActive(SandboxBridge.MoreGamemodesAvailable);
+            if (alphasMode != null) alphasMode.SetActive(SandboxBridge.MoreGamemodesAvailable);
+            if (Sandbox.IsModdedMode(mode) && !SandboxBridge.MoreGamemodesAvailable) mode = Sandbox.ModeDefault;
             SelectMode(mode);
             SelectCount(players);
             blocker.gameObject.SetActive(true);
@@ -44,14 +50,17 @@ namespace QualityOfLife
         private static void SelectCount(int n)
         {
             if (mode == Sandbox.ModePayload && n < Sandbox.PayloadMinPlayers) n = Sandbox.PayloadMinPlayers;
+            if (mode == Sandbox.ModeAlphas) n = Mathf.Clamp(n, Sandbox.AlphasMinPlayers, Sandbox.AlphasMaxPlayers);
             players = n;
             foreach (var kv in countBgs)
             {
                 if (kv.Value == null) continue;
-                bool allowed = mode != Sandbox.ModePayload || kv.Key >= Sandbox.PayloadMinPlayers;
+                bool allowed = mode == Sandbox.ModePayload ? kv.Key >= Sandbox.PayloadMinPlayers
+                    : mode == Sandbox.ModeAlphas ? kv.Key >= Sandbox.AlphasMinPlayers && kv.Key <= Sandbox.AlphasMaxPlayers : true;
                 kv.Value.color = kv.Key == n ? Theme.Hex("#3DD13D") : allowed ? Theme.TabIdle : Theme.Hex("#0E0E0E");
                 if (countButtons.TryGetValue(kv.Key, out var b) && b != null) b.interactable = allowed;
             }
+            RefreshRoles();
         }
 
         private static void SelectMode(string m)
@@ -61,9 +70,58 @@ namespace QualityOfLife
                 if (kv.Value != null) kv.Value.color = kv.Key == m ? Theme.Hex("#3DD13D") : Theme.TabIdle;
             if (modeHint != null)
                 modeHint.text = m == Sandbox.ModePayload ? "MAINFRAME + the Payload role. The Scriptie only exists from 7 players."
+                    : m == Sandbox.ModeAlphas ? "DEFAULT where every player is Alpha or Beta, 5 to 7 players."
                     : m == Sandbox.ModeMainframe ? "Admin, Nuker and Scriptie roles (Scriptie from 7 players)."
                     : m == Sandbox.ModeBlind ? "The hackers don't know each other." : "The classic MINDNIGHT game.";
+            BuildRoles();
             SelectCount(players);
+        }
+
+        // ------------------------------------------------------------------ role du joueur
+
+        private static string CurrentRole()
+        {
+            if (!roleByMode.TryGetValue(mode, out var r) || !Sandbox.RoleAllowed(mode, r, players)) r = Sandbox.RoleRandom;
+            return r;
+        }
+
+        /// <summary>Boutons des roles du mode choisi (RANDOM, AGENT, HACKER, puis ADMIN, NUKER... selon le mode).</summary>
+        private static void BuildRoles()
+        {
+            if (roleRow == null) return;
+            for (int i = roleRow.childCount - 1; i >= 0; i--)
+            {
+                var ch = roleRow.GetChild(i).gameObject;
+                ch.SetActive(false);
+                Object.Destroy(ch);
+            }
+            roleBgs.Clear();
+            roleButtons.Clear();
+            foreach (var role in Sandbox.RolesFor(mode))
+            {
+                string r = role;
+                var b = UIKit.FlatButton(roleRow, "Role_" + r, r, 19, Theme.TabIdle, Theme.White, () =>
+                {
+                    roleByMode[mode] = r;
+                    RefreshRoles();
+                });
+                roleBgs[r] = (Image)b.targetGraphic;
+                roleButtons[r] = b;
+                if (r == Sandbox.RoleRandom) UIKit.Tooltip(b.targetGraphic.gameObject, "Your role is drawn like in a real game.");
+                if (r == Sandbox.RoleScriptie) UIKit.Tooltip(b.targetGraphic.gameObject, "The Scriptie only exists from 7 players.");
+            }
+        }
+
+        private static void RefreshRoles()
+        {
+            string current = CurrentRole();
+            foreach (var kv in roleBgs)
+            {
+                if (kv.Value == null) continue;
+                bool allowed = Sandbox.RoleAllowed(mode, kv.Key, players);
+                kv.Value.color = kv.Key == current ? Theme.Hex("#3DD13D") : allowed ? Theme.TabIdle : Theme.Hex("#0E0E0E");
+                if (roleButtons.TryGetValue(kv.Key, out var b) && b != null) b.interactable = allowed;
+            }
         }
 
         private static void Build()
@@ -77,7 +135,7 @@ namespace QualityOfLife
             dimBtn.onClick.AddListener(Close);
 
             var panelImg = UIKit.Image(blocker, "Panel", PixelArt.PanelFrame(), Color.white, true);
-            var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(700, 400));
+            var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 400));
             var vl = panel.gameObject.AddComponent<VerticalLayoutGroup>();
             vl.padding = new RectOffset(32, 32, 24, 24);
             vl.spacing = 10;
@@ -104,14 +162,26 @@ namespace QualityOfLife
             ml.childForceExpandWidth = true;
             ml.childForceExpandHeight = true;
             modeBgs.Clear();
-            foreach (var m in new[] { Sandbox.ModeDefault, Sandbox.ModeBlind, Sandbox.ModeMainframe, Sandbox.ModePayload })
+            foreach (var m in new[] { Sandbox.ModeDefault, Sandbox.ModeBlind, Sandbox.ModeMainframe, Sandbox.ModePayload, Sandbox.ModeAlphas })
             {
                 string mm = m;
                 var b = UIKit.FlatButton(modes, "Mode_" + m, m, 19, Theme.TabIdle, Theme.White, () => SelectMode(mm));
                 modeBgs[m] = (Image)b.targetGraphic;
                 if (m == Sandbox.ModePayload) payloadMode = b.gameObject;
+                if (m == Sandbox.ModeAlphas) alphasMode = b.gameObject;
             }
             modeHint = Line(panel, "", 18, Theme.TextGray, 22);
+
+            Line(panel, "YOUR ROLE", 26, Theme.White, 30);
+            roleRow = UIKit.Rect("Roles", panel);
+            roleRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
+            var rl = roleRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+            rl.spacing = 8;
+            rl.childAlignment = TextAnchor.MiddleCenter;
+            rl.childControlWidth = true;
+            rl.childControlHeight = true;
+            rl.childForceExpandWidth = true;
+            rl.childForceExpandHeight = true;
 
             Line(panel, "PLAYERS", 26, Theme.White, 30);
 
@@ -147,6 +217,7 @@ namespace QualityOfLife
             start = UIKit.GameButton(buttons, "Start", "START", 30, () =>
             {
                 Close();
+                Sandbox.LocalRole = CurrentRole();
                 Sandbox.Start(players, mode);
             });
             UIKit.GameButton(buttons, "Cancel", "CANCEL", 30, Close);

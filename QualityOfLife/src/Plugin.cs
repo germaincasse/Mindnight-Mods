@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -15,7 +16,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "Quality Of Life"; // nom affiche (fichiers et dossiers : QualityOfLife)
         public const string Author = "Plimpton";
-        public const string Version = "0.5.1";
+        public const string Version = "0.6.0";
         public const string RepoUrl = "https://github.com/germaincasse/Mindnight-Mods";
     }
 
@@ -92,8 +93,10 @@ namespace QualityOfLife
         {
             var parts = args.Trim().Split(' ');
             string m = parts.Length > 1 ? parts[1].ToLowerInvariant() : "default";
-            string mode = m == "payload" ? Sandbox.ModePayload : m == "mainframe" ? Sandbox.ModeMainframe
+            string mode = m == "payload" ? Sandbox.ModePayload : m == "alphas" ? Sandbox.ModeAlphas : m == "mainframe" ? Sandbox.ModeMainframe
                 : m == "blind" ? Sandbox.ModeBlind : Sandbox.ModeDefault;
+            string role = parts.Length > 2 ? parts[2].ToUpperInvariant() : Sandbox.RoleRandom;
+            Sandbox.LocalRole = Sandbox.RolesFor(mode).Contains(role) ? role : Sandbox.RoleRandom;
             Sandbox.Start(int.Parse(parts[0]), mode);
             Sandbox.Quiet = quiet && Sandbox.Active;
         }
@@ -124,10 +127,14 @@ namespace QualityOfLife
                     else if (cmd.StartsWith("sandbox ")) Features.Safe("cmd sandbox n", () => StartTestGame(cmd.Substring(8), false));
                     else if (cmd.StartsWith("quietsandbox ")) Features.Safe("cmd quiet sandbox", () => StartTestGame(cmd.Substring(13), true));
                     else if (cmd == "endgame") Features.Safe("cmd endgame", Sandbox.EndGameNow);
+                    else if (cmd == "mods") Features.Safe("cmd mods", ModsPanel.Open);
+                    else if (cmd == "leaderboard") Features.Safe("cmd leaderboard", () =>
+                        HarmonyLib.Traverse.Create(UnityEngine.Object.FindObjectOfType<Mindnight.UI.Screens.MainMenuScreen>())
+                            .Field("btnLeaderboard").GetValue<UnityEngine.UI.Button>().onClick.Invoke());
                     else if (cmd == "playmenu") Features.Safe("cmd playmenu", () => Mindnight.Matchmaking.Instance?.OpenMatchingSelector());
                     else if (cmd.StartsWith("popup ")) Features.Safe("cmd popup", () => NotesPopup.Open(Game.PM.GuyArray[int.Parse(cmd.Substring(6))]));
                     else if (cmd.StartsWith("fails ")) Features.Safe("cmd fails", () => Game.PM.ui.pnlProposal.SetProposals(int.Parse(cmd.Substring(6))));
-                    else if (cmd == "close") Features.Safe("cmd close", () => { NotesPopup.Close(); SettingsPanel.Close(); SandboxDialog.Close(); });
+                    else if (cmd == "close") Features.Safe("cmd close", () => { NotesPopup.Close(); SettingsPanel.Close(); SandboxDialog.Close(); ModsPanel.Close(); });
                 }
             }
 

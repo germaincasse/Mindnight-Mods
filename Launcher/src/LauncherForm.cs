@@ -633,8 +633,8 @@ namespace MindnightModsLauncher
 
         private string RowTip(ModRow row)
         {
-            string what = row.Entry.Id == "Payload"
-                ? "MAINFRAME game mode with the Payload role. Every player in the lobby needs it; the host picks Payload in GAME MODE."
+            string what = row.Entry.Id == "MoreGamemodes"
+                ? "Payload and Alphas game modes for custom lobbies. Every player in the lobby needs it; the host picks the mode in GAME MODE."
                 : "Notes and tags on players, hammer, country flags, chat tools, game timer, offline test game...";
             string where = gameDir != null ? " Installed in BepInEx/plugins/" + (row.Entry.Folder ?? row.Entry.Id) + "." : "";
             string state = !row.Enabled ? " Unticked: not loaded. Tick to install and load it."

@@ -34,7 +34,7 @@ namespace QualityOfLife
         // Joueurs a gauche, chat et partie a droite
         private static readonly string[][] Columns =
         {
-            new[] { Settings.CatPlayers },
+            new[] { Settings.CatPlayers, Settings.CatMisc },
             new[] { Settings.CatChat, Settings.CatGame },
         };
 

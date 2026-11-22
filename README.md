@@ -4,6 +4,8 @@ Community mods for [MINDNIGHT](https://store.steampowered.com/app/667870/MINDNIG
 
 Made by **Plimpton**. If you like it, you can [buy me a coffee!](https://ko-fi.com/germaincasse)
 
+![A PAYLOAD game with Quality Of Life: player numbers and flags, hammer, game timer and mode, notes popup, chat tabs](docs/screenshot.png)
+
 ## Download
 
 ### [Download the latest release](https://github.com/germaincasse/Mindnight-Mods/releases/latest)
@@ -33,7 +35,7 @@ The launcher is built from the source code in this repository (`Launcher/`), not
 - downloads the mod DLLs and its own updates from the releases of this repository, and checks every file against the SHA-256 listed in the release's `manifest.json` before using it;
 - starts the game through Steam.
 
-It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%LOCALAPPDATA%`. You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
+It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%APPDATA%` (`MindnightModsLauncher`, with its settings). You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
 
 ### macOS and Linux
 
@@ -45,9 +47,9 @@ Click the **QoL** icon in the main menu, or press **Escape** in game, to open th
 
 **Players**
 - **Player numbers**: `1 - Name`, counted from the first proposer, counter-clockwise.
-- **Right-click a player** to open their card (drag it anywhere, it remembers its place for each player; click elsewhere to close): notes, suspicion tags (trust, unsure, suspect, hacker) and the nodes they went on (green = secured, red = hacked).
+- **Right-click a player** to open their card (drag it anywhere, it remembers its place for each player; click elsewhere to close): notes, suspicion tags (sure agent, trust, like, unsure, suspect, hacker; click a tag again to remove it), an Alpha / Beta guess in Alphas games, and the nodes they went on (green = secured, red = hacked).
 - **Hammer icon** (under the vote square) on the player who makes the last proposal of the node if nobody passes.
-- **Country flags** read from each player's public Steam profile, in lobbies and in custom games. When the names are anonymous (quick play, animal names...) no flag is shown, so nobody is identified. With shuffled nicknames, the flag follows the nickname you see, not the person behind it.
+- **Country flags** read from each player's public Steam profile, in lobbies, in custom games and in the leaderboard (for the players the mod has already met: global chat, lobbies, games, friends). When the names are anonymous (quick play, animal names...) no flag is shown, so nobody is identified. With shuffled nicknames, the flag follows the nickname you see, not the person behind it.
 - **Node team pips**: next to each finished node, colored pips show who was on the team.
 
 **Chat**
@@ -60,29 +62,44 @@ Click the **QoL** icon in the main menu, or press **Escape** in game, to open th
 - **Game timer**: total game time, kept if you disconnect and reconnect.
 - **Pause menu**: Escape opens the mod settings, with the game's sound sliders, RESUME and LEAVE GAME.
 - **Login fix**: waits for Steam to validate the login ticket before sending it, and retries more. It also tells you when Steam itself is offline (a common cause of being stuck on "Authorizing...").
-- **Offline test game**: from the PLAY menu, a fake local game with 5 to 10 bots in the game mode of your choice (DEFAULT, BLIND HACKER, MAINFRAME, or PAYLOAD with the Payload mod) that plays every phase (talk, proposals, votes, missions), to try everything without the server.
+- **Offline test game**: from the PLAY menu, a fake local game with 5 to 10 bots in the game mode of your choice (DEFAULT, BLIND HACKER, MAINFRAME, plus PAYLOAD and ALPHAS when More Gamemodes is installed) that plays every phase (talk, proposals, votes, missions), to try everything without the server. Pick your role (agent, hacker, Admin, Nuker, Scriptie, Payload... depending on the mode) or leave it random. The bots talk too, and blame their team when they lose.
 
-## Payload
+## More Gamemodes
 
-A game mode for custom lobbies of 7 players or more: **MAINFRAME with one more role, the Payload**. The Payload is an agent who knows two names: one is the Admin, the other is the Scriptie, but not which is which. The game server doesn't know this role, so the mods hand it out themselves through the chat. **Every player needs the Payload mod** (ticked by default in the launcher).
+New game modes for custom lobbies. The game server doesn't know them: it plays a normal game, and the mods hand out the rest themselves through short coded messages in the chat. **Every player in the lobby needs the More Gamemodes mod** (ticked by default in the launcher). The host picks the mode in the custom lobby's **GAME MODE** list; a mode is greyed out when the number of players doesn't fit.
+
+### Payload (7 or 8 players)
+
+**MAINFRAME with one more role, the Payload.** The Payload is an agent who knows two names: one is the Admin, the other is the Scriptie, but not which is which.
 
 - The host picks **Payload** in GAME MODE (the server sees a normal MAINFRAME game; the host's mod tells the other mods in the lobby chat).
 - When the game starts, every mod posts a short coded `[PAYLOAD] ...` message. The Admin's mod picks a regular agent as the Payload; the Payload then sees their role at the top left, and the two players as "Admin or Scriptie".
 - Player 1 confirms in the chat that the Payload mode is ready. If something went wrong, anyone can type `!payload` (or `/payload`) to hand the role out again. Once it worked, the command does nothing, so nobody can disrupt the game.
 - At the end of the game, every mod shows who the Payload was.
 
+### Alphas (5 to 7 players)
+
+**DEFAULT where every player is secretly Alpha or Beta.**
+
+- Alpha hackers must hack, Beta hackers must secure. Exception: once 2 nodes are already secured, a Beta hacker may hack, which turns them Alpha for the rest of the game.
+- Hackers know each other's alignment; nobody else sees anyone's alignment before the end.
+- The mod blocks the forbidden HACK or SECURE button with a black cross.
+- When the game starts, player 1's mod hands out the alignments in a short coded `[ALPHAS] ...` message, every other mod answers, and the chat says when the mode is ready (or whose mod didn't answer). Anyone can type `!alphas` (or `/alphas`) to try again; once it worked, the command does nothing.
+- 5 players: 2 Alphas, 2 Betas, 1 random. 6 players: 3 Alphas, 2 Betas, 1 random. 7 players: 3 Alphas, 3 Betas, 1 random.
+- At the end of the game, every mod reveals everyone's alignment.
+
 ## Uninstall
 
-Untick a mod in the launcher to stop loading it, or untick **MODS ENABLED** to play the vanilla game. **[uninstall all]** in the launcher removes BepInEx and every mod from the MINDNIGHT folder (your exported games in Documents are kept). By hand: delete `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `changelog.txt` and the `BepInEx` folder from the MINDNIGHT folder.
+Untick a mod in the launcher, or in the game by clicking the "loaded" lines at the bottom of the main menu, to stop loading it from the next start. Untick **MODS ENABLED** to play the vanilla game. **[uninstall all]** in the launcher removes BepInEx and every mod from the MINDNIGHT folder (your exported games in Documents are kept). By hand: delete `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `changelog.txt` and the `BepInEx` folder from the MINDNIGHT folder.
 
 ## For developers
 
 - `QualityOfLife/`: the BepInEx 5 plugin (C#, Harmony patches, uGUI built at runtime).
-- `Payload/`: the Payload game mode plugin (works with or without QualityOfLife; with both installed, the offline test game offers a PAYLOAD mode where you are the Payload).
+- `MoreGamemodes/`: the More Gamemodes plugin, with the Payload and Alphas game modes (works with or without QualityOfLife; with both installed, the offline test game offers PAYLOAD and ALPHAS modes).
 - `Launcher/`: the launcher (WinForms, .NET Framework 4.8, no install needed).
 - `tools/make-release.ps1`: builds both and writes `dist/` (files + `manifest.json` with versions and SHA-256). Every build file carries its version in its name; publish them all as a GitHub release (the launcher reads `releases/latest/download/manifest.json`, which keeps its name).
 
-Build: `dotnet build QualityOfLife -c Release` and `dotnet build Payload -c Release` (each copies its DLL into the game's `BepInEx/plugins` if found), then `dotnet build Launcher -c Release` (the launcher embeds both mods and BepInEx, so it can install everything without GitHub).
+Build: `dotnet build QualityOfLife -c Release` and `dotnet build MoreGamemodes -c Release` (each copies its DLL into the game's `BepInEx/plugins` if found), then `dotnet build Launcher -c Release` (the launcher embeds both mods and BepInEx, so it can install everything without GitHub).
 
 ## Credits
 

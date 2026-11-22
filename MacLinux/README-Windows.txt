@@ -4,7 +4,7 @@ MINDNIGHT Mods for Windows
 MindnightModsLauncher installs BepInEx (the mod loader) and the mods into MINDNIGHT, keeps them up to
 date, and starts the game:
   - Quality Of Life : notes and suspicion tags on players, hammer, country flags, chat tools, game timer...
-  - Payload         : a MAINFRAME game mode with one more role (every player needs it)
+  - More Gamemodes  : the Payload and Alphas game modes for custom lobbies (every player needs it)
 
 
 INSTALL

@@ -43,7 +43,12 @@ namespace QualityOfLife
         public static void HandleEscape()
         {
             if (!EscapePressed || escConsumedFrame == Time.frameCount || Typing) return;
-            if (SandboxDialog.IsOpen)
+            if (ModsPanel.IsOpen)
+            {
+                ConsumeEscape();
+                ModsPanel.Close();
+            }
+            else if (SandboxDialog.IsOpen)
             {
                 ConsumeEscape();
                 SandboxDialog.Close();

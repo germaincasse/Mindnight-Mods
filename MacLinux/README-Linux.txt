@@ -3,7 +3,7 @@ MINDNIGHT Mods for Linux and Steam Deck
 
 Installs BepInEx (the mod loader) and the mods into MINDNIGHT:
   - Quality Of Life : notes and suspicion tags on players, hammer, country flags, chat tools, game timer...
-  - Payload         : a MAINFRAME game mode with one more role (every player needs it)
+  - More Gamemodes  : the Payload and Alphas game modes for custom lobbies (every player needs it)
 
 
 INSTALL

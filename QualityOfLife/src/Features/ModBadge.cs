@@ -23,6 +23,7 @@ namespace QualityOfLife
                 Build();
             }
             if (line.gameObject.activeSelf != show) line.gameObject.SetActive(show);
+            if (!show && ModsPanel.IsOpen) ModsPanel.Close(); // le panneau des mods est reserve au menu principal
         }
 
         /// <summary>Conteneur commun (cree par le premier mod qui en a besoin), qui grandit vers le haut.</summary>
@@ -45,9 +46,30 @@ namespace QualityOfLife
             return stack;
         }
 
+        /// <summary>Un clic sur les lignes des mods ouvre le panneau des mods (activer / desactiver au prochain lancement).</summary>
+        private static void MakeClickable(RectTransform stack)
+        {
+            if (stack.GetComponent<Button>() != null) return;
+            var img = stack.gameObject.GetComponent<Image>() ?? stack.gameObject.AddComponent<Image>();
+            img.color = Color.white;
+            img.raycastTarget = true;
+            var btn = stack.gameObject.AddComponent<Button>();
+            var cb = btn.colors;
+            cb.normalColor = new Color(1, 1, 1, 0f);
+            cb.highlightedColor = new Color(1, 1, 1, 0.08f);
+            cb.pressedColor = new Color(1, 1, 1, 0.14f);
+            cb.selectedColor = new Color(1, 1, 1, 0f);
+            cb.colorMultiplier = 1f;
+            btn.colors = cb;
+            btn.onClick.AddListener(ModsPanel.Toggle);
+            UIKit.Tooltip(stack.gameObject, "Click to turn mods on or off.");
+        }
+
         private static void Build()
         {
-            line = UIKit.Rect("QualityOfLife", Stack());
+            var stack = Stack();
+            MakeClickable(stack);
+            line = UIKit.Rect("QualityOfLife", stack);
             var hl = line.gameObject.AddComponent<HorizontalLayoutGroup>();
             hl.spacing = 8;
             hl.childAlignment = TextAnchor.MiddleLeft;

@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
-    <AssemblyName>Payload</AssemblyName>
-    <RootNamespace>Payload</RootNamespace>
+    <AssemblyName>MoreGamemodes</AssemblyName>
+    <RootNamespace>MoreGamemodes</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -24,8 +24,10 @@
 
   <!-- Copie la DLL dans le dossier plugins de BepInEx apres compilation -->
   <Target Name="DeployToGame" AfterTargets="Build" Condition="Exists('$(MindnightDir)\BepInEx') And '$(Deploy)' != 'false'">
-    <MakeDir Directories="$(MindnightDir)\BepInEx\plugins\Payload" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MindnightDir)\BepInEx\plugins\Payload" />
+    <MakeDir Directories="$(MindnightDir)\BepInEx\plugins\MoreGamemodes" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MindnightDir)\BepInEx\plugins\MoreGamemodes" />
+    <!-- ancien nom du mod (Payload) -->
+    <RemoveDir Directories="$(MindnightDir)\BepInEx\plugins\Payload" />
   </Target>
 
 </Project>

@@ -13,7 +13,7 @@ using Mindnight.Packets.Serverbound;
 using Mindnight.UI;
 using UnityEngine;
 
-namespace Payload
+namespace MoreGamemodes
 {
     /// <summary>
     /// Deroulement d'une partie MAINFRAME custom avec le role Payload. Tous les joueurs doivent avoir le mod.
@@ -57,14 +57,17 @@ namespace Payload
             && LastMatchType == MatchType.Custom;
 
         /// <summary>Lobby en mode "Payload" (choisi par l'hote), ou partie de test de QualityOfLife en mode PAYLOAD.</summary>
-        private static bool Applies(PlayManager pm) => MainframeCustom(pm) && (PayloadLobby.On || SandboxBridge.PayloadSelected);
+        private static bool Applies(PlayManager pm) => MainframeCustom(pm) && (Lobby.Current == Lobby.Mode.Payload || SandboxBridge.PayloadSelected);
 
         private static bool EnoughPlayers(PlayManager pm) => pm.GuysList.Count >= MinPlayers;
+
+        /// <summary>Siege du Payload annonce par l'Admin (-1 tant qu'il n'a pas parle).</summary>
+        public static int PayloadSlot => payloadSlot;
 
         /// <summary>Partie Payload en cours (pour PayloadApi).</summary>
         public static bool IsPayloadGame => active && PlayManager.Instance != null;
 
-        private static string KeyOf(PlayManager pm) =>
+        internal static string KeyOf(PlayManager pm) =>
             pm.GameSession.Map + "|" + string.Join("|", pm.GuysList.OrderBy(g => g.Slot).Select(g => g.Slot + ":" + g.Username).ToArray());
 
         // ------------------------------------------------------------------ deroulement
@@ -101,7 +104,7 @@ namespace Payload
         {
             yield return new WaitForSeconds(1.5f);
             if (PlayManager.Instance != pm || pm.localGuy == null || pm.localGuy.Slot != pm.GameSession.FirstPlayer) yield break;
-            yield return Send(Prefix + "Payload needs at least " + MinPlayers + " players (no Scriptie below " + MinPlayers + "). This is a regular MAINFRAME game.");
+            yield return ChatOut.Send(Prefix + "Payload needs at least " + MinPlayers + " players (no Scriptie below " + MinPlayers + "). This is a regular MAINFRAME game.");
         }
 
         private static void StartExchange(PlayManager pm)
@@ -146,22 +149,22 @@ namespace Payload
                 var hackers = new HashSet<int>(pm.GameSession.KnownHackers ?? new int[0]);
                 var agents = pm.GuysList.Select(g => g.Slot).Where(s => s != me && !hackers.Contains(s)).ToList();
                 if (chosenPayload < 0 && agents.Count > 0) chosenPayload = agents[rng.Next(agents.Count)];
-                yield return Send(Encode(Kind.Admin, chosenPayload));
+                yield return ChatOut.Send(Encode(Kind.Admin, chosenPayload));
             }
-            else if (role == GuyRole.Scriptie) yield return Send(Encode(Kind.Scriptie, -1));
-            else yield return Send(Encode(Kind.Nothing, -1));
+            else if (role == GuyRole.Scriptie) yield return ChatOut.Send(Encode(Kind.Scriptie, -1));
+            else yield return ChatOut.Send(Encode(Kind.Nothing, -1));
 
             // 2. une seconde apres le premier tour : le Payload confirme
             float round2 = t0 + Round2;
             while (Time.time < round2) { if (!Alive(pm)) yield break; yield return null; }
             if (me >= 0 && payloadSlot == me)
-                yield return Send(Encode(adminSlot >= 0 && scriptieSlot >= 0 ? Kind.PayloadReady : Kind.PayloadMissing, -1));
-            else yield return Send(Encode(Kind.Nothing, -1));
+                yield return ChatOut.Send(Encode(adminSlot >= 0 && scriptieSlot >= 0 ? Kind.PayloadReady : Kind.PayloadMissing, -1));
+            else yield return ChatOut.Send(Encode(Kind.Nothing, -1));
 
             // 3. le joueur numero 1 (premier proposeur) annonce le resultat
             float round3 = t0 + Round3;
             while (Time.time < round3) { if (!Alive(pm)) yield break; yield return null; }
-            if (me >= 0 && me == pm.GameSession.FirstPlayer) yield return Send(ReadyText());
+            if (me >= 0 && me == pm.GameSession.FirstPlayer) yield return ChatOut.Send(ReadyText());
             routine = null;
         }
 
@@ -175,9 +178,9 @@ namespace Payload
             var missing = pm == null ? new List<string>()
                 : pm.GuysList.Where(g => !heardFrom.Contains(g.Slot)).OrderBy(g => g.Slot).Select(g => g.Username).ToList();
             if (ackSlot >= 0 && ackOk)
-                return Fit(Prefix + "Payload mode is ready.", missing.Count > 0 ? " Without the Payload mod: " : null, missing, ".");
+                return ChatOut.Fit(Prefix + "Payload mode is ready.", missing.Count > 0 ? " Without the More Gamemodes mod: " : null, missing, ".");
             if (missing.Count > 0)
-                return Fit(Prefix + "The Payload role was not handed out. No Payload mod: ", "", missing, ". Type " + RetryCommand + " to retry.");
+                return ChatOut.Fit(Prefix + "The Payload role was not handed out. No More Gamemodes mod: ", "", missing, ". Type " + RetryCommand + " to retry.");
             string why = adminSlot < 0 ? "no answer from the Admin's mod"
                 : scriptieSlot < 0 ? "no answer from the Scriptie's mod"
                 : ackSlot < 0 ? "no answer from the Payload's mod"
@@ -185,34 +188,10 @@ namespace Payload
             return Prefix + "The Payload role was not handed out correctly (" + why + "). Type " + RetryCommand + " to try again.";
         }
 
-        /// <summary>Message + liste de noms, raccourcie avec "..." pour tenir dans les 140 caracteres du chat.</summary>
-        private static string Fit(string head, string listLabel, List<string> names, string tail)
-        {
-            if (listLabel == null || names.Count == 0) return head;
-            const int max = 140;
-            var sb = new StringBuilder(head + listLabel);
-            for (int i = 0; i < names.Count; i++)
-            {
-                string next = (i > 0 ? ", " : "") + names[i];
-                if (sb.Length + next.Length + tail.Length + 5 > max) { sb.Append(", ..."); break; }
-                sb.Append(next);
-            }
-            sb.Append(tail);
-            return sb.Length <= max ? sb.ToString() : sb.ToString().Substring(0, max);
-        }
-
         private static bool Alive(PlayManager pm) => active && PlayManager.Instance == pm && pm != null;
 
         private static float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
 
-        /// <summary>Envoie un message comme si le joueur l'avait tape (le jeu refuse deux messages a moins de 0,25 s).</summary>
-        private static IEnumerator Send(string text)
-        {
-            var nm = NetworkManager.Instance;
-            if (nm == null || nm.gameSession == null) yield break;
-            while (Time.time - nm.gameSession.lastChatSend < 0.35f) yield return null;
-            nm.SendChat(text);
-        }
 
         // ------------------------------------------------------------------ reception
 
@@ -354,91 +333,19 @@ namespace Payload
 
         // ------------------------------------------------------------------ codage "[PAYLOAD] XXXXXXXXXXXXXXXX"
 
-        private const string SharedKey = "REDACTED";
-        private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-        private const byte Magic = 0xA5;
+        private static readonly Codec codec = new Codec(Prefix, "REDACTED", (byte)Kind.PayloadMissing);
 
-        /// <summary>16 caracteres : 4 octets aleatoires + 6 octets masques (meme taille pour tous les messages).</summary>
-        public static string Encode(Kind kind, int data)
-        {
-            var nonce = new byte[4];
-            rng.NextBytes(nonce);
-            var plain = new byte[6];
-            rng.NextBytes(plain);
-            plain[0] = Magic;
-            plain[1] = (byte)kind;
-            plain[2] = (byte)(data < 0 || data > 254 ? 255 : data);
-            var ks = KeyStream(nonce);
-            var bytes = new byte[10];
-            Array.Copy(nonce, bytes, 4);
-            for (int i = 0; i < 6; i++) bytes[4 + i] = (byte)(plain[i] ^ ks[i]);
-            return Prefix + Base32(bytes);
-        }
+        public static string Encode(Kind kind, int data) =>
+            codec.Encode((byte)kind, (byte)(data < 0 || data > 254 ? 255 : data), (byte)rng.Next(256));
 
         public static bool Decode(string message, out Kind kind, out int data)
         {
             kind = Kind.Nothing;
             data = -1;
-            var bytes = FromBase32(message.Substring(Prefix.Length).Trim());
-            if (bytes == null || bytes.Length != 10) return false;
-            var nonce = new byte[4];
-            Array.Copy(bytes, nonce, 4);
-            var ks = KeyStream(nonce);
-            var plain = new byte[6];
-            for (int i = 0; i < 6; i++) plain[i] = (byte)(bytes[4 + i] ^ ks[i]);
-            if (plain[0] != Magic || plain[1] > (byte)Kind.PayloadMissing) return false;
-            kind = (Kind)plain[1];
-            data = plain[2] == 255 ? -1 : plain[2];
+            if (!codec.Decode(message, out byte k, out byte d0, out _)) return false;
+            kind = (Kind)k;
+            data = d0 == 255 ? -1 : d0;
             return true;
-        }
-
-        private static byte[] KeyStream(byte[] nonce)
-        {
-            using (var sha = SHA256.Create())
-            {
-                var k = Encoding.UTF8.GetBytes(SharedKey);
-                var buf = new byte[k.Length + nonce.Length];
-                Array.Copy(k, buf, k.Length);
-                Array.Copy(nonce, 0, buf, k.Length, nonce.Length);
-                return sha.ComputeHash(buf);
-            }
-        }
-
-        private static string Base32(byte[] data)
-        {
-            var sb = new StringBuilder();
-            int buffer = 0, bits = 0;
-            foreach (var b in data)
-            {
-                buffer = (buffer << 8) | b;
-                bits += 8;
-                while (bits >= 5)
-                {
-                    sb.Append(Alphabet[(buffer >> (bits - 5)) & 31]);
-                    bits -= 5;
-                }
-            }
-            if (bits > 0) sb.Append(Alphabet[(buffer << (5 - bits)) & 31]);
-            return sb.ToString();
-        }
-
-        private static byte[] FromBase32(string s)
-        {
-            var bytes = new List<byte>();
-            int buffer = 0, bits = 0;
-            foreach (char c in s.ToUpperInvariant())
-            {
-                int v = Alphabet.IndexOf(c);
-                if (v < 0) return null;
-                buffer = (buffer << 5) | v;
-                bits += 5;
-                if (bits >= 8)
-                {
-                    bytes.Add((byte)((buffer >> (bits - 8)) & 0xFF));
-                    bits -= 8;
-                }
-            }
-            return bytes.ToArray();
         }
     }
 
@@ -456,20 +363,37 @@ namespace Payload
     [HarmonyPatch(typeof(GameSession), "OnGameStart")]
     internal static class Patch_GameStart
     {
-        private static void Postfix() => Plugin.Safe("payload start", PayloadGame.OnGameStart);
+        private static void Postfix()
+        {
+            Plugin.Safe("payload start", PayloadGame.OnGameStart);
+            Plugin.Safe("alphas start", AlphasGame.OnGameStart);
+        }
     }
 
     [HarmonyPatch(typeof(PlayManager), "OnChatReceived")]
     internal static class Patch_Chat
     {
-        private static void Prefix(ReceiveChatPacket chatPacket) => Plugin.Safe("payload chat", () => PayloadGame.OnChat(chatPacket));
+        private static void Prefix(ReceiveChatPacket chatPacket)
+        {
+            Plugin.Safe("payload chat", () => PayloadGame.OnChat(chatPacket));
+            Plugin.Safe("alphas chat", () => AlphasGame.OnChat(chatPacket));
+        }
     }
 
     [HarmonyPatch(typeof(PlayManager), "OnGameEnd")]
     internal static class Patch_GameEnd
     {
-        private static void Prefix() => Plugin.Safe("payload end start", PayloadGame.BeforeGameEnd);
-        private static void Postfix() => Plugin.Safe("payload end", PayloadGame.OnGameEnd);
+        private static void Prefix()
+        {
+            Plugin.Safe("payload end start", PayloadGame.BeforeGameEnd);
+            Plugin.Safe("alphas end start", AlphasGame.BeforeGameEnd);
+        }
+
+        private static void Postfix(GameEndPacket gameEnd)
+        {
+            Plugin.Safe("payload end", PayloadGame.OnGameEnd);
+            Plugin.Safe("alphas end", () => AlphasGame.OnGameEnd(gameEnd));
+        }
     }
 
     [HarmonyPatch(typeof(Guy), nameof(Guy.ShowTeamLogo))]
@@ -482,6 +406,10 @@ namespace Payload
     [HarmonyPatch(typeof(PlayManager), "OnDestroy")]
     internal static class Patch_Exit
     {
-        private static void Prefix() => Plugin.Safe("payload exit", PayloadGame.OnExit);
+        private static void Prefix()
+        {
+            Plugin.Safe("payload exit", PayloadGame.OnExit);
+            Plugin.Safe("alphas exit", AlphasGame.OnExit);
+        }
     }
 }

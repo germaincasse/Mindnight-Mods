@@ -27,8 +27,28 @@ namespace QualityOfLife
         public static bool Active;
 
         // Modes proposes dans la fenetre de la partie de test (PAYLOAD : seulement avec le mod Payload, 7 joueurs et plus)
-        public const string ModeDefault = "DEFAULT", ModeBlind = "BLIND HACKER", ModeMainframe = "MAINFRAME", ModePayload = "PAYLOAD";
+        public const string ModeDefault = "DEFAULT", ModeBlind = "BLIND HACKER", ModeMainframe = "MAINFRAME", ModePayload = "PAYLOAD", ModeAlphas = "ALPHAS";
         public const int PayloadMinPlayers = 7;
+        public const int AlphasMinPlayers = 5, AlphasMaxPlayers = 7;
+        /// <summary>Modes du mod More Gamemodes (proposes seulement s'il est installe).</summary>
+        public static bool IsModdedMode(string m) => m == ModePayload || m == ModeAlphas;
+
+        // Role du joueur dans la partie de test (choisi dans la fenetre, ou au hasard)
+        public const string RoleRandom = "RANDOM", RoleAgent = "AGENT", RoleHacker = "HACKER", RoleAdmin = "ADMIN",
+            RoleNuker = "NUKER", RoleScriptie = "SCRIPTIE", RolePayload = "PAYLOAD";
+        public static string LocalRole = RoleRandom;
+
+        /// <summary>Roles proposes pour un mode (RANDOM en premier).</summary>
+        public static string[] RolesFor(string mode)
+        {
+            if (mode == ModeMainframe) return new[] { RoleRandom, RoleAgent, RoleAdmin, RoleHacker, RoleNuker, RoleScriptie };
+            if (mode == ModePayload) return new[] { RoleRandom, RolePayload, RoleAgent, RoleAdmin, RoleHacker, RoleNuker, RoleScriptie };
+            return new[] { RoleRandom, RoleAgent, RoleHacker };
+        }
+
+        /// <summary>Le Scriptie n'existe qu'a partir de 7 joueurs.</summary>
+        public static bool RoleAllowed(string mode, string role, int n) =>
+            RolesFor(mode).Contains(role) && (role != RoleScriptie || n >= PayloadMinPlayers);
         public static string Mode = ModeDefault;
 
         // Comme en vraie partie : le premier proposeur est le siege 0 (en haut a gauche), notre place est tiree au hasard.
@@ -50,8 +70,9 @@ namespace QualityOfLife
         /// <summary>Lance la partie de test (passer par SandboxDialog pour la confirmation).</summary>
         public static void Start(int playerCount, string mode = ModeDefault)
         {
-            Mode = mode == ModePayload && !SandboxBridge.PayloadAvailable ? ModeMainframe : mode;
+            Mode = IsModdedMode(mode) && !SandboxBridge.MoreGamemodesAvailable ? (mode == ModePayload ? ModeMainframe : ModeDefault) : mode;
             if (Mode == ModePayload) playerCount = Mathf.Max(playerCount, PayloadMinPlayers);
+            if (Mode == ModeAlphas) playerCount = Mathf.Clamp(playerCount, AlphasMinPlayers, AlphasMaxPlayers);
             if (!CanStart)
             {
                 Toast.Show("The offline test game can only be started from the main menu.");
@@ -98,7 +119,10 @@ namespace QualityOfLife
         public static void OnSend(IPacket msg)
         {
             if (msg is SendChatPacket chat)
+            {
                 pending.Enqueue(new ReceiveChatPacket { Slot = LocalSlot, Message = chat.Message });
+                OnLocalChat(chat.Message);
+            }
             else if (msg is RequestAnimationPacket anim)
                 pending.Enqueue(new PlayAnimationPacket { Player = LocalSlot, AnimationName = anim.AnimationName });
             else if (msg is TalkPhaseSkipPacket)
@@ -113,6 +137,8 @@ namespace QualityOfLife
                 localVote = vote.Action == VoteAction.Accept ? 1 : 2;
             else if (msg is MissionActionPacket action)
                 localMission = action.MissionAction == MissionAction.Hack ? 2 : 1;
+            else if (msg is NukeUpdateSelectPacket nuke && nuke.Submit && nuke.Slots != null && nuke.Slots.Length > 0)
+                localNukeTarget = nuke.Slots[0];
         }
 
         private static void Inject(IPacket packet)
@@ -197,6 +223,8 @@ namespace QualityOfLife
 
         /// <summary>Test : les bots ne bavardent pas (les messages des autres mods, ex. Payload, passent toujours).</summary>
         internal static bool Quiet;
+        /// <summary>Test : le joueur est hacker dans la prochaine partie de test ALPHAS (commande "sandbox 5 alphas hacker").</summary>
+        internal static bool ForceLocalHacker;
 
         // Memes de la communaute MINDNIGHT
         private static readonly string[] DeduceMeme = { "passed on props", "and votign patterns", "I have deduced that Braetonix", "is agent", "my level is 30 rank 23" };
@@ -223,6 +251,144 @@ namespace QualityOfLife
                 if (!Alive || Quiet) yield break;
                 Chat(slot, line);
                 yield return Wait(1f); // une seconde entre chaque message
+            }
+        }
+
+        // ---- petites phrases. {p} : un autre bot, {me} : le joueur, {mate} : un coequipier, {enemy} : un adversaire.
+        private static readonly string[] HammerLines =
+        {
+            "HAMMER. think before you click", "if this fails we all go home", "no pressure but it's hammer",
+            "{p} don't you dare", "accept or I uninstall", "I can't watch",
+        };
+        private static readonly string[] RejectedLines =
+        {
+            "who rejected that??", "democracy is broken", "ok who's the comedian", "{p} explain your vote",
+            "we'll be here all night", "reject reject reject, classic",
+        };
+        private static readonly string[] LocalHackedLines =
+        {
+            "{me} explain", "it was {me}, calling it now", "{me} on a hacked node, what a surprise", "{me} I trusted you",
+            "{me} why are you sweating", "never trusting {me} again",
+        };
+        private static readonly string[] LocalSecuredLines = { "{me} clean", "{me} confirmed agent (for now)", "ok {me} is cool" };
+        private static readonly string[] ReplyLines =
+        {
+            "that's exactly what a hacker would say", "source?", "sus", "true", "lol", "{me} hacker confirmed",
+            "least suspicious {me} message", "ok", "noted", "who asked", "agreed", "{me} is cooking",
+        };
+        private static readonly string[] QuestionReplies = { "idk", "yes", "no", "maybe", "ask {p}", "why are you asking me", "trust me" };
+        private static readonly string[] NukeLines =
+        {
+            "it's me, I'm the Admin, nuke me", "nuke {p}, Admin for sure", "please not me I have a family",
+            "eeny meeny miny moe", "{p} is sweating", "the suspense is killing me",
+        };
+        private static readonly string[] AgentWinLines =
+        {
+            "gg wp", "gg ez", "{enemy} you were SO obvious", "{mate} MVP", "agents diff", "clean game", "never doubted us",
+        };
+        private static readonly string[] AgentLoseLines =
+        {
+            "{mate} noob", "gg go next", "{mate} why did you accept that", "I SAID {enemy} was sus. nobody listens",
+            "uninstalling", "this is why I play solo", "worst agents I've ever seen", "next time listen to me",
+            "how did nobody see {enemy}", "my teammates are bots. oh wait", "{mate} you're on my list now",
+        };
+        private static readonly string[] HackerWinLines =
+        {
+            "gg ez", "hackers diff", "{enemy} trusted me lol", "sorry {enemy} :)", "{mate} MVP", "too easy", "thanks for the trust {enemy}",
+        };
+        private static readonly string[] HackerLoseLines =
+        {
+            "{mate} you had ONE job", "{mate} noob", "{mate} too obvious bro", "we were so close", "gg go next",
+            "I hacked, who didn't hack??", "my teammates are bots. oh wait", "next time I hack alone",
+        };
+
+        private static string Pick(string[] lines) => lines[rng.Next(lines.Length)];
+
+        private static string Fill(string text, int who, int mate = -1, int enemy = -1)
+        {
+            if (text.Contains("{p}")) text = text.Replace("{p}", names[Bot(who)]);
+            text = text.Replace("{me}", names[LocalSlot]);
+            if (mate >= 0) text = text.Replace("{mate}", names[mate]);
+            if (enemy >= 0) text = text.Replace("{enemy}", names[enemy]);
+            return text;
+        }
+
+        /// <summary>Un bot (pas forcement au hasard : who) dit une des phrases, apres un petit delai.</summary>
+        private static void Banter(string[] lines, float delay, int who = -1)
+        {
+            if (Quiet) return;
+            if (who < 0) who = Bot();
+            Plugin.Instance.StartCoroutine(SayLater(who, delay, Fill(Pick(lines), who)));
+        }
+
+        private static float lastReplyAt = -100f;
+
+        /// <summary>Le joueur parle : un bot lui repond de temps en temps (et "gg" en fin de partie).</summary>
+        private static void OnLocalChat(string message)
+        {
+            if (Quiet || !Active || !Game.Active || string.IsNullOrEmpty(message)) return;
+            string m = message.ToLowerInvariant();
+            if (ended)
+            {
+                if (m.Contains("gg"))
+                    foreach (int bot in BotSlots().OrderBy(_ => rng.Next()).Take(rng.Next(1, 3)))
+                        Plugin.Instance.StartCoroutine(SayAfterGame(bot, Rand(0.8f, 2.5f), Chance(0.5) ? "gg" : "gg wp"));
+                return;
+            }
+            if (Time.time - lastReplyAt < 8f || !Chance(0.35)) return;
+            lastReplyAt = Time.time;
+            Banter(m.Contains("?") ? QuestionReplies : ReplyLines, Rand(1.2f, 2.5f));
+        }
+
+        private static IEnumerator SayAfterGame(int slot, float delay, string line)
+        {
+            yield return new WaitForSeconds(delay);
+            if (Active && Game.Active && !Quiet) Chat(slot, line);
+        }
+
+        /// <summary>Fin de partie : les gagnants chambrent, les perdants s'en prennent a leur equipe (le joueur compris).</summary>
+        private static void PostGameBanter(bool hackersWon, int nuked)
+        {
+            var agents = Enumerable.Range(0, players).Where(s => !IsHacker(s)).ToList();
+            var winners = hackersWon ? hackers.ToList() : agents;
+            var losers = hackersWon ? agents : hackers.ToList();
+            var said = new List<string>();
+            float t = Rand(1.5f, 2.5f);
+
+            // Le Nuker et sa cible commentent d'abord
+            if (nuked >= 0 && nukerSeat >= 0)
+            {
+                bool hit = nuked == adminSeat;
+                Plugin.Instance.StartCoroutine(SayAfterGame(nukerSeat, t, hit ? "found you " + names[nuked] + " :)" : "oops"));
+                t += Rand(1f, 2f);
+                if (nuked != LocalSlot)
+                    Plugin.Instance.StartCoroutine(SayAfterGame(nuked, t, hit ? "how??" : "why me?? I'm flattered"));
+                else
+                    Plugin.Instance.StartCoroutine(SayAfterGame(Bot(nukerSeat), t, "nice nuke " + names[nukerSeat] + " lmao"));
+                t += Rand(1f, 2f);
+            }
+
+            foreach (var side in new[] { winners, losers })
+            {
+                bool win = side == winners;
+                bool hackerSide = side != agents;
+                var lines = hackerSide ? (win ? HackerWinLines : HackerLoseLines) : (win ? AgentWinLines : AgentLoseLines);
+                var bots = side.Where(s => s != LocalSlot).OrderBy(_ => rng.Next()).Take(rng.Next(1, 3)).ToList();
+                var others = win ? losers : winners;
+                foreach (int bot in bots)
+                {
+                    string line = Pick(lines);
+                    if (said.Contains(line)) continue;
+                    said.Add(line);
+                    // les perdants visent volontiers le joueur s'il est dans leur equipe
+                    var mates = side.Where(s => s != bot).ToList();
+                    int mate = !win && mates.Contains(LocalSlot) && Chance(0.5) ? LocalSlot
+                        : mates.Count > 0 ? mates[rng.Next(mates.Count)] : -1;
+                    int enemy = others.Count > 0 ? others[rng.Next(others.Count)] : -1;
+                    if ((mate < 0 && line.Contains("{mate}")) || (enemy < 0 && line.Contains("{enemy}"))) continue;
+                    Plugin.Instance.StartCoroutine(SayAfterGame(bot, t, Fill(line, bot, mate, enemy)));
+                    t += Rand(1f, 2.5f);
+                }
             }
         }
 
@@ -345,35 +511,56 @@ namespace QualityOfLife
             int b = 0;
             for (int i = 0; i < n; i++) names[i] = i == LocalSlot ? LocalName() : botNames[b++ % botNames.Length];
             int hc = HackerCount(n);
-            hackers = BotSlots().OrderBy(_ => rng.Next()).Take(hc).OrderBy(s => s).ToArray();
-            adminSeat = scriptieSeat = nukerSeat = -1;
+            // Role du joueur : celui choisi dans la fenetre, ou tire comme dans une vraie partie
+            localRole = ResolveRole(n, hc);
+            localHacker = localRole == RoleHacker || localRole == RoleNuker || localRole == RoleScriptie;
+            hackers = (localHacker ? new[] { LocalSlot }.Concat(BotSlots().OrderBy(_ => rng.Next()).Take(hc - 1)) : BotSlots().OrderBy(_ => rng.Next()).Take(hc))
+                .OrderBy(s => s).ToArray();
+            turnedAlpha.Clear();
+            adminSeat = scriptieSeat = nukerSeat = payloadSeat = -1;
+            localNukeTarget = -1;
             if (Mode == ModeMainframe || Mode == ModePayload)
             {
-                // un Admin parmi les agents (bots), un Nuker parmi les hackers, un Scriptie a partir de 7 joueurs
-                var agentBots = BotSlots().Where(s => !hackers.Contains(s)).ToList();
-                if (agentBots.Count > 0) adminSeat = agentBots[rng.Next(agentBots.Count)];
-                var shuffled = hackers.OrderBy(_ => rng.Next()).ToList();
-                if (shuffled.Count > 0) nukerSeat = shuffled[0];
-                if (n >= PayloadMinPlayers && shuffled.Count > 1) scriptieSeat = shuffled[1];
-                Plugin.Log.LogInfo($"Sandbox MAINFRAME roles: Admin slot {adminSeat}, Nuker slot {nukerSeat}, Scriptie slot {scriptieSeat}.");
+                // un Admin parmi les agents, un Nuker parmi les hackers, un Scriptie a partir de 7 joueurs
+                var agentBots = BotSlots().Where(s => !hackers.Contains(s)).OrderBy(_ => rng.Next()).ToList();
+                var hackerBots = hackers.Where(s => s != LocalSlot).OrderBy(_ => rng.Next()).ToList();
+                adminSeat = localRole == RoleAdmin ? LocalSlot : agentBots.Count > 0 ? agentBots[0] : -1;
+                nukerSeat = localRole == RoleNuker ? LocalSlot : hackerBots.Count > 0 ? hackerBots[0] : -1;
+                var others = hackerBots.Where(s => s != nukerSeat).ToList();
+                if (n >= PayloadMinPlayers) scriptieSeat = localRole == RoleScriptie ? LocalSlot : others.Count > 0 ? others[0] : -1;
+                // PAYLOAD : un agent qui n'est pas l'Admin. Si l'Admin est un bot, on le choisit ici ; un Admin joueur
+                // le choisit lui-meme (par le mod More Gamemodes).
+                if (Mode == ModePayload && adminSeat != LocalSlot)
+                {
+                    if (localRole == RolePayload) payloadSeat = LocalSlot;
+                    else
+                    {
+                        var plain = Enumerable.Range(0, n).Where(s => !hackers.Contains(s) && s != adminSeat && s != LocalSlot).ToList();
+                        if (plain.Count > 0) payloadSeat = plain[rng.Next(plain.Count)];
+                    }
+                }
+                Plugin.Log.LogInfo($"Sandbox MAINFRAME roles: Admin slot {adminSeat}, Nuker slot {nukerSeat}, Scriptie slot {scriptieSeat}, Payload slot {payloadSeat}.");
             }
+            Plugin.Log.LogInfo($"Sandbox: you are slot {LocalSlot}, role {localRole}.");
             var sizes = MissionSizes(n);
             var minHacks = new[] { 1, 1, 1, n >= 7 ? 2 : 1, 1 };
             int first = FirstSlot;
             suspicion.Clear();
             refusedHackerTeams.Clear();
             deduceSaid = false;
+            lastNuked = -1;
             var skins = OwnedSkins();
 
             Inject(new GameFoundPacket
             {
                 PlayerNumber = n,
-                Hacker = false,
-                GuyRole = GuyRole.Agent,
+                Hacker = localHacker,
+                GuyRole = localRole == RoleAdmin ? GuyRole.Admin : localRole == RoleNuker ? GuyRole.Nuker
+                    : localRole == RoleScriptie ? GuyRole.Scriptie : localHacker ? GuyRole.Hacker : GuyRole.Agent,
                 HackersAmount = hc,
                 MissionInfo = sizes,
                 MissionMinhacks = minHacks,
-                Hackers = new int[0],
+                Hackers = KnownHackers(LocalSlot).OrderBy(s => s).ToArray(),
                 FirstPlayer = first,
                 MatchType = MatchType.Custom,
                 Map = Map.SubwayNormal,
@@ -427,7 +614,7 @@ namespace QualityOfLife
             yield return Wait(2.5f);
             if (!Alive || pm == null) yield break;
             // en mode PAYLOAD, on laisse le panneau d'intro ouvert (le mod Payload l'adapte) : on le ferme avec OK
-            if (Mode != ModePayload) pm.ui.pnlIntroGood.transform.parent.gameObject.SetActive(false);
+            if (!IsModdedMode(Mode)) pm.ui.pnlIntroGood.transform.parent.gameObject.SetActive(false);
             pm.ui.topDashboard.ShowStartGameState();
             Toast.Show("Offline test game: the bots play every phase with you. F9 ends the game.", 8f);
 
@@ -500,6 +687,7 @@ namespace QualityOfLife
                     Inject(new SelectPhaseEndPacket { Proposer = proposer, SelectedTeam = team, Passed = false });
                     localVote = 0;
                     Inject(new VotePhaseStartPacket { Players = team, Duration = 30000, Proposer = proposer });
+                    if (hammer && Chance(0.7)) Banter(HammerLines, Rand(0.5f, 1.5f));
 
                     var votes = new Dictionary<int, bool>();
                     var order = BotSlots().OrderBy(_ => rng.Next()).ToList();
@@ -523,6 +711,7 @@ namespace QualityOfLife
                     var votesAgainst = votes.Where(kv => !kv.Value).Select(kv => kv.Key).OrderBy(s => s).ToArray();
                     bool accepted = votesFor.Length > votesAgainst.Length || hammer;
                     Inject(new VotePhaseEndPacket { VotesFor = votesFor, VotesAgainst = votesAgainst, Passed = accepted });
+                    if (!accepted && Chance(0.3)) Banter(RejectedLines, Rand(0.8f, 2f));
                     yield return Wait(3f);
                     if (!Alive) yield break;
                     if (accepted) break;
@@ -538,7 +727,7 @@ namespace QualityOfLife
                 else yield return Wait(Rand(3f, 5f));
                 if (!Alive) yield break;
                 // les hackers hackent tous les noeuds, sauf de temps en temps un noeud a 2 joueurs (pour gagner la confiance)
-                int hacks = team.Count(s => IsHacker(s) && s != LocalSlot && !(team.Length == 2 && Chance(0.35)));
+                int hacks = team.Count(s => IsHacker(s) && s != LocalSlot && BotHacks(s, team.Length, secured));
                 if (localMission == 2) hacks++;
                 bool failed = hacks >= minHacks[node - 1];
                 Inject(new MissionPhaseEndPacket { Mission = node, Failed = failed, NumHacks = hacks, Proposer = proposer });
@@ -549,7 +738,9 @@ namespace QualityOfLife
 
                 yield return Wait(Rand(4f, 5f));
                 if (!Alive) yield break;
-                BotSays(failed ? HackedLines : SecuredLines);
+                // le joueur etait sur le noeud : on le lui fait remarquer
+                if (localOnTeam && Chance(failed ? 0.5 : 0.3)) Banter(failed ? LocalHackedLines : LocalSecuredLines, 0f, Bot(team));
+                else BotSays(failed ? HackedLines : SecuredLines);
                 yield return Wait(2.5f);
                 if (!Alive) yield break;
             }
@@ -561,16 +752,30 @@ namespace QualityOfLife
                 // MAINFRAME : les agents ont gagne, le Nuker a une chance de trouver l'Admin
                 var nukeable = Enumerable.Range(0, players).Where(s => !IsHacker(s)).ToArray();
                 Inject(new NukePhaseStartPacket { Nuker = nukerSeat, Amount = 1, Duration = 30000, Nukeable = nukeable, NodeNumber = lastNode });
-                yield return Wait(Rand(4f, 7f));
-                if (!Alive) yield break;
-                // plutot celui qui a le plus refuse les equipes avec un hacker (c'est ce que ferait l'Admin)
-                int target = Chance(0.7)
-                    ? nukeable.OrderByDescending(s => refusedHackerTeams.TryGetValue(s, out var r) ? r : 0).ThenBy(_ => rng.Next()).First()
-                    : nukeable[rng.Next(nukeable.Length)];
-                Inject(new NukeUpdateSelectPacket { Slots = new[] { target }, Submit = false });
-                yield return Wait(2f);
-                if (!Alive) yield break;
+                if (Chance(0.7)) Banter(NukeLines, Rand(0.5f, 2f), Bot(hackers));
+                int target;
+                if (nukerSeat == LocalSlot)
+                {
+                    // le joueur est le Nuker : on attend son choix (au hasard s'il ne choisit pas)
+                    localNukeTarget = -1;
+                    yield return Wait(30f, () => localNukeTarget >= 0);
+                    if (!Alive) yield break;
+                    target = localNukeTarget >= 0 ? localNukeTarget : nukeable[rng.Next(nukeable.Length)];
+                }
+                else
+                {
+                    yield return Wait(Rand(4f, 7f));
+                    if (!Alive) yield break;
+                    // plutot celui qui a le plus refuse les equipes avec un hacker (c'est ce que ferait l'Admin)
+                    target = Chance(0.7)
+                        ? nukeable.OrderByDescending(s => refusedHackerTeams.TryGetValue(s, out var r) ? r : 0).ThenBy(_ => rng.Next()).First()
+                        : nukeable[rng.Next(nukeable.Length)];
+                    Inject(new NukeUpdateSelectPacket { Slots = new[] { target }, Submit = false });
+                    yield return Wait(2f);
+                    if (!Alive) yield break;
+                }
                 Inject(new NukePhaseEndPacket { Nuker = nukerSeat, SelectedAgent = target, NodeNumber = lastNode });
+                lastNuked = target;
                 Plugin.Log.LogInfo($"Sandbox nuke: {names[nukerSeat]} nuked {names[target]} ({(target == adminSeat ? "the Admin" : "not the Admin")}).");
                 yield return Wait(3f);
                 if (Alive) EndGame(target == adminSeat);
@@ -580,6 +785,63 @@ namespace QualityOfLife
         }
 
         private static int lastNode = 1;
+        private static bool localHacker;
+        private static string localRole = RoleAgent;
+        private static int payloadSeat = -1, localNukeTarget = -1;
+        internal static int PayloadSeat => payloadSeat;
+
+        /// <summary>
+        /// Role du joueur : celui choisi (s'il existe dans ce mode), sinon tire comme dans une vraie partie
+        /// (hacker avec une chance hackers / joueurs, puis un des roles de son camp).
+        /// </summary>
+        private static string ResolveRole(int n, int hc)
+        {
+            if (ForceLocalHacker) { ForceLocalHacker = false; return RoleHacker; }
+            if (LocalRole != RoleRandom && RoleAllowed(Mode, LocalRole, n)) return LocalRole;
+            bool mainframe = Mode == ModeMainframe || Mode == ModePayload;
+            if (rng.Next(n) < hc)
+            {
+                if (!mainframe) return RoleHacker;
+                int r = rng.Next(hc);
+                return r == 0 ? RoleNuker : r == 1 && n >= PayloadMinPlayers ? RoleScriptie : RoleHacker;
+            }
+            if (!mainframe) return RoleAgent;
+            int a = rng.Next(n - hc);
+            return a == 0 ? RoleAdmin : a == 1 && Mode == ModePayload ? RolePayload : RoleAgent;
+        }
+        private static readonly HashSet<int> turnedAlpha = new HashSet<int>();
+
+        /// <summary>Alignement d'un siege donne par le mod More Gamemodes (1 Alpha, 2 Beta, 0 inconnu).</summary>
+        private static int Alignment(int slot)
+        {
+            if (turnedAlpha.Contains(slot)) return 1;
+            try
+            {
+                var m = HarmonyLib.AccessTools.TypeByName("MoreGamemodes.Api")?.GetMethod("Alignment");
+                return m != null ? (int)m.Invoke(null, new object[] { slot }) : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// Un bot hacker hacke-t-il ce noeud ? Hors ALPHAS : oui, sauf parfois sur un noeud a 2 (pour gagner la
+        /// confiance). En ALPHAS : un Alpha hacke toujours, un Beta securise, sauf une fois sur deux quand 2 noeuds sont
+        /// deja securises (il devient alors Alpha).
+        /// </summary>
+        private static bool BotHacks(int slot, int teamSize, int securedSoFar)
+        {
+            if (Mode != ModeAlphas) return !(teamSize == 2 && Chance(0.35));
+            int a = Alignment(slot);
+            if (a == 1) return true;
+            if (a == 2)
+            {
+                if (securedSoFar < 2 || !Chance(0.5)) return false;
+                turnedAlpha.Add(slot);
+                return true;
+            }
+            return !(teamSize == 2 && Chance(0.35));
+        }
+        private static int lastNuked = -1;
 
         private static readonly string[] BotCountries =
         {
@@ -611,6 +873,7 @@ namespace QualityOfLife
                 PlayerIdentities = new PlayerIdentity[0],
                 AfterGameLobby = "no-lobby",
             });
+            if (!Quiet) PostGameBanter(hackersWon, lastNuked);
         }
     }
 
@@ -654,11 +917,15 @@ namespace QualityOfLife
     public static class SandboxBridge
     {
         /// <summary>Le mod Payload est charge : la fenetre de la partie de test propose le mode PAYLOAD.</summary>
-        public static bool PayloadAvailable;
+        public static bool MoreGamemodesAvailable;
 
         public static bool Active => Sandbox.Active;
         /// <summary>Partie de test lancee en mode PAYLOAD.</summary>
         public static bool PayloadSelected => Sandbox.Active && Sandbox.Mode == Sandbox.ModePayload;
+        /// <summary>Partie de test lancee en mode ALPHAS.</summary>
+        public static bool AlphasSelected => Sandbox.Active && Sandbox.Mode == Sandbox.ModeAlphas;
+        /// <summary>PAYLOAD : siege du Payload choisi par la partie de test (-1 : c'est le joueur, Admin, qui choisit).</summary>
+        public static int PayloadSlot => Sandbox.PayloadSeat;
         public static int LocalSlot => Sandbox.LocalSeat;
         public static int FirstSlot => Sandbox.FirstSeat;
         public static int[] Hackers => Sandbox.HackerSeats;

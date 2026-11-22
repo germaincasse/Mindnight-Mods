@@ -19,32 +19,36 @@ namespace QualityOfLife
         private static RectTransform nodeRow;
         private static Image[] tagBgs;
         private static Text[] tagLabels;
+        private static RectTransform alignRow;
+        private static Image[] alignBgs;
         private static QolInputField input;
         private static Button chatButton;
         private static Text chatButtonText;
         private static Guy current;
         private static bool loading;
-        private static float closedAt = -10f;
-        private static int closedSlot = -1;
+        // Fiche fermee par l'appui du clic droit en cours : le relachement de CE clic ne doit pas la rouvrir.
+        // Remis a zero au clic droit suivant, donc un nouveau clic droit rouvre toujours la fiche du premier coup.
+        private static int suppressSlot = -1;
 
         public static bool IsOpen => root != null && root.gameObject.activeSelf;
 
         public static void Toggle(Guy g)
         {
+            if (g == null) return;
+            if (suppressSlot == g.Slot) { suppressSlot = -1; return; }
             if (IsOpen && current == g) Close();
-            // le clic droit qui vient de la fermer (appui = "clic ailleurs") ne doit pas la rouvrir au relachement
-            else if (!IsOpen && g != null && g.Slot == closedSlot && Time.unscaledTime - closedAt < 0.8f) return;
             else Open(g);
         }
 
         /// <summary>Clic (gauche ou droit) en dehors de la fiche : on la ferme.</summary>
         public static void Tick()
         {
+            bool right = Input.GetMouseButtonDown(1);
+            if (right) suppressSlot = -1;
             if (!IsOpen || QolDragHandle.Dragging) return;
-            if (!Input.GetMouseButtonDown(0) && !Input.GetMouseButtonDown(1)) return;
+            if (!Input.GetMouseButtonDown(0) && !right) return;
             if (RectTransformUtility.RectangleContainsScreenPoint(root, Input.mousePosition, null)) return;
-            closedSlot = current != null ? current.Slot : -1;
-            closedAt = Time.unscaledTime;
+            if (right && current != null) suppressSlot = current.Slot;
             Close();
         }
 
@@ -90,10 +94,16 @@ namespace QualityOfLife
             tagRow.gameObject.SetActive(Settings.PlayerTags.Value);
             for (int i = 0; i < tagBgs.Length; i++)
             {
+                if (tagBgs[i] == null) continue;
                 bool sel = p.Tag == i && i > 0;
                 tagBgs[i].color = sel ? Theme.Hex("#5A5A5A") : Theme.TabIdle;
                 tagLabels[i].color = sel ? Theme.White : Theme.TextGray;
             }
+
+            // tags Alpha / Beta : seulement en partie Alphas (mod More Gamemodes)
+            alignRow.gameObject.SetActive(Settings.PlayerTags.Value && MoreGamemodesLink.IsAlphasGame);
+            for (int a = 1; a <= 2; a++)
+                alignBgs[a].color = p.Align == a ? Theme.Hex("#5A5A5A") : Theme.TabIdle;
 
             input.gameObject.SetActive(Settings.PlayerNotes.Value);
             loading = true;
@@ -187,6 +197,16 @@ namespace QualityOfLife
             Fill();
         }
 
+        private static void SetAlign(int align)
+        {
+            if (current == null) return;
+            var p = Game.Player(current.Slot);
+            p.Align = p.Align == align ? 0 : align;
+            Store.MarkDirty();
+            PlayersFeature.UpdateBadge(current);
+            Fill();
+        }
+
         private static void Build()
         {
             if (root != null) return;
@@ -229,23 +249,35 @@ namespace QualityOfLife
             nl.childForceExpandWidth = false;
             nl.childForceExpandHeight = false;
 
-            // tags
+            // tags : deux lignes (cote agent, cote hacker). Recliquer sur le tag choisi l'enleve.
             tagRow = UIKit.Rect("Tags", root);
-            tagRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 50;
-            var hl = tagRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hl.spacing = 4;
-            hl.childControlWidth = true;
-            hl.childControlHeight = true;
-            hl.childForceExpandWidth = true;
-            hl.childForceExpandHeight = true;
+            tagRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 104;
+            var tv = tagRow.gameObject.AddComponent<VerticalLayoutGroup>();
+            tv.spacing = 4;
+            tv.childControlWidth = true;
+            tv.childControlHeight = true;
+            tv.childForceExpandWidth = true;
+            tv.childForceExpandHeight = true;
             int n = Tags.Count;
             tagBgs = new Image[n];
             tagLabels = new Text[n];
-            for (int i = 1; i <= n; i++)
+            RectTransform line = null;
+            for (int i = 0; i < Tags.Order.Length; i++)
             {
-                int tag = i % n; // CLEAR (0) en dernier
+                if (i % 3 == 0)
+                {
+                    line = UIKit.Rect("TagLine", tagRow);
+                    var hl = line.gameObject.AddComponent<HorizontalLayoutGroup>();
+                    hl.spacing = 4;
+                    hl.childControlWidth = true;
+                    hl.childControlHeight = true;
+                    hl.childForceExpandWidth = true;
+                    hl.childForceExpandHeight = true;
+                }
+                int tag = Tags.Order[i];
                 var info = Tags.Get(tag);
-                var b = UIKit.FlatButton(tagRow, "Tag_" + info.Label, null, 0, Theme.TabIdle, Theme.White, () => SetTag(tag));
+                var b = UIKit.FlatButton(line, "Tag_" + info.Label, null, 0, Theme.TabIdle, Theme.White, () => SetTag(tag));
+                UIKit.Tooltip(b.targetGraphic.gameObject, info.Hint + " Click again to remove it.");
                 var icon = UIKit.Image(b.transform, "Badge", PixelArt.TagBadge(tag), Color.white);
                 icon.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -5), new Vector2(18, 18));
                 var lbl = UIKit.Text(b.transform, "Label", info.Label, 15, Theme.TextGray, TextAnchor.LowerCenter);
@@ -253,6 +285,32 @@ namespace QualityOfLife
                 lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
                 tagBgs[tag] = (Image)b.targetGraphic;
                 tagLabels[tag] = lbl;
+            }
+
+            // tags Alpha / Beta (une seule valeur, en plus d'un tag ci-dessus)
+            alignRow = UIKit.Rect("Align", root);
+            alignRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 34;
+            var al = alignRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+            al.spacing = 4;
+            al.childControlWidth = true;
+            al.childControlHeight = true;
+            al.childForceExpandWidth = true;
+            al.childForceExpandHeight = true;
+            alignBgs = new Image[3];
+            for (int a = 1; a <= 2; a++)
+            {
+                int align = a;
+                bool isAlpha = a == AlignArt.Alpha;
+                var b = UIKit.FlatButton(alignRow, isAlpha ? "Alpha" : "Beta", null, 0, Theme.TabIdle, Theme.White, () => SetAlign(align));
+                var icon = UIKit.Image(b.transform, "Badge", AlignArt.Badge(isAlpha), Color.white);
+                icon.preserveAspect = true;
+                icon.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-34, 0), new Vector2(22, 22));
+                var lbl = UIKit.Text(b.transform, "Label", AlignArt.Word(isAlpha), 18, Theme.White, TextAnchor.MiddleLeft);
+                lbl.supportRichText = true;
+                lbl.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0f, 0.5f), new Vector2(-18, 0), new Vector2(80, 30));
+                lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
+                alignBgs[a] = (Image)b.targetGraphic;
+                UIKit.Tooltip(b.targetGraphic.gameObject, isAlpha ? "Your guess: this player is Alpha. Only you see it." : "Your guess: this player is Beta. Only you see it.");
             }
 
             // notes

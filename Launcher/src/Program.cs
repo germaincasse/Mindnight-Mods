@@ -62,16 +62,26 @@ namespace MindnightModsLauncher
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             Updater.CleanupAfterSelfUpdate();
             Updater.RemoveOldLaunchers();
+            LauncherSettings.MigrateRenamedMods();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new LauncherForm());
         }
     }
 
-    /// <summary>Petits reglages persistants (dossier du jeu choisi a la main).</summary>
+    /// <summary>
+    /// Petits reglages persistants (dossier du jeu choisi a la main, ModOff.Id=0|1 par mod). Le panneau des mods de
+    /// Quality Of Life ecrit aussi les ModOff.Id dans ce fichier depuis le jeu : il est relu a chaque acces, sans cache.
+    /// </summary>
     internal static class LauncherSettings
     {
         private static string FilePath => Path.Combine(Info.DataDir, "settings.ini");
+
+        private static bool IsKey(string line, string key)
+        {
+            int i = line.IndexOf('=');
+            return i > 0 && line.Substring(0, i).Trim() == key;
+        }
 
         public static string Get(string key)
         {
@@ -79,10 +89,7 @@ namespace MindnightModsLauncher
             {
                 if (!File.Exists(FilePath)) return null;
                 foreach (var line in File.ReadAllLines(FilePath))
-                {
-                    int i = line.IndexOf('=');
-                    if (i > 0 && line.Substring(0, i).Trim() == key) return line.Substring(i + 1).Trim();
-                }
+                    if (IsKey(line, key)) return line.Substring(line.IndexOf('=') + 1).Trim();
             }
             catch { }
             return null;
@@ -93,11 +100,34 @@ namespace MindnightModsLauncher
             try
             {
                 var lines = File.Exists(FilePath) ? new System.Collections.Generic.List<string>(File.ReadAllLines(FilePath)) : new System.Collections.Generic.List<string>();
-                lines.RemoveAll(l => l.StartsWith(key + "="));
+                lines.RemoveAll(l => IsKey(l, key));
                 lines.Add(key + "=" + value);
                 File.WriteAllLines(FilePath, lines);
             }
             catch { }
+        }
+
+        public static void Remove(string key)
+        {
+            try
+            {
+                if (!File.Exists(FilePath)) return;
+                var lines = new System.Collections.Generic.List<string>(File.ReadAllLines(FilePath));
+                if (lines.RemoveAll(l => IsKey(l, key)) > 0) File.WriteAllLines(FilePath, lines);
+            }
+            catch { }
+        }
+
+        /// <summary>Mod renomme (ex. Payload -> MoreGamemodes) : son choix coche / decoche passe sous le nouveau nom.</summary>
+        public static void MigrateRenamedMods()
+        {
+            foreach (var r in KnownMods.Renamed)
+            {
+                string old = Get("ModOff." + r.Key);
+                if (old == null) continue;
+                if (Get("ModOff." + r.Value) == null) Set("ModOff." + r.Value, old);
+                Remove("ModOff." + r.Key);
+            }
         }
     }
 }

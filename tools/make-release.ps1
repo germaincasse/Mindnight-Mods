@@ -1,5 +1,5 @@
 # Prepare les fichiers d'une release GitHub dans dist/ :
-#   MindnightModsLauncher-<version>.exe, QualityOfLife-<version>.dll, Payload-<version>.dll, manifest.json
+#   MindnightModsLauncher-<version>.exe, QualityOfLife-<version>.dll, MoreGamemodes-<version>.dll, manifest.json
 #   (versions + empreintes SHA-256), MindnightMods-Windows/macOS/Linux-<tag>.zip (a partager / installer).
 # Le launcher lit https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/manifest.json
 # puis telecharge les fichiers de la release indiquee par "tag".
@@ -27,8 +27,8 @@ if (-not (Test-Path $bepZip)) { Invoke-WebRequest $bepUrl -OutFile $bepZip -UseB
 Write-Host "Building mods..."
 dotnet build (Join-Path $root "QualityOfLife/QualityOfLife.csproj") -c Release -nologo -v q -p:Deploy=false
 if ($LASTEXITCODE -ne 0) { throw "QualityOfLife build failed" }
-dotnet build (Join-Path $root "Payload/Payload.csproj") -c Release -nologo -v q -p:Deploy=false
-if ($LASTEXITCODE -ne 0) { throw "Payload build failed" }
+dotnet build (Join-Path $root "MoreGamemodes/MoreGamemodes.csproj") -c Release -nologo -v q -p:Deploy=false
+if ($LASTEXITCODE -ne 0) { throw "MoreGamemodes build failed" }
 # le launcher embarque les deux mods et BepInEx : il se construit en dernier
 Write-Host "Building launcher..."
 dotnet build (Join-Path $root "Launcher/MindnightModsLauncher.csproj") -c Release -nologo -v q
@@ -38,24 +38,24 @@ if ($LASTEXITCODE -ne 0) { throw "launcher build failed" }
 function Sha([string]$p) { (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() }
 
 $modVersion = [regex]::Match((Get-Content (Join-Path $root "QualityOfLife/src/Plugin.cs") -Raw), 'Version = "([^"]+)"').Groups[1].Value
-$payloadVersion = [regex]::Match((Get-Content (Join-Path $root "Payload/src/Plugin.cs") -Raw), 'Version = "([^"]+)"').Groups[1].Value
+$moreGamemodesVersion = [regex]::Match((Get-Content (Join-Path $root "MoreGamemodes/src/Plugin.cs") -Raw), 'Version = "([^"]+)"').Groups[1].Value
 $launcherVersion = [regex]::Match((Get-Content (Join-Path $root "Launcher/MindnightModsLauncher.csproj") -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
 
 # Fichiers de build nommes avec leur version (manifest.json garde son nom : le launcher le cherche a une adresse fixe)
 $launcherFile = "MindnightModsLauncher-$launcherVersion.exe"
 $qolFile = "QualityOfLife-$modVersion.dll"
-$payloadFile = "Payload-$payloadVersion.dll"
+$moreGamemodesFile = "MoreGamemodes-$moreGamemodesVersion.dll"
 Copy-Item (Join-Path $root "Launcher/bin/Release/MindnightModsLauncher.exe") (Join-Path $dist $launcherFile)
 Copy-Item (Join-Path $root "QualityOfLife/bin/Release/QualityOfLife.dll") (Join-Path $dist $qolFile)
-Copy-Item (Join-Path $root "Payload/bin/Release/Payload.dll") (Join-Path $dist $payloadFile)
+Copy-Item (Join-Path $root "MoreGamemodes/bin/Release/MoreGamemodes.dll") (Join-Path $dist $moreGamemodesFile)
 
 $manifest = [ordered]@{
     tag      = $Tag
     date     = (Get-Date -Format "yyyy-MM-dd")
     launcher = [ordered]@{ version = $launcherVersion; file = $launcherFile; sha256 = (Sha (Join-Path $dist $launcherFile)) }
     bepinex  = [ordered]@{ version = $bepVersion; url = $bepUrl; sha256 = (Sha $bepZip) }
-    # Anciens fichiers a supprimer chez les joueurs (le mod s'appelait "Dossier")
-    obsolete = @("Dossier/Dossier.dll")
+    # Anciens fichiers a supprimer chez les joueurs (mods renommes : Dossier -> QualityOfLife, Payload -> MoreGamemodes)
+    obsolete = @("Dossier/Dossier.dll", "Payload/Payload.dll", "Payload/Payload.dll.disabled")
     mods     = @(
         [ordered]@{
             id = "QualityOfLife"; name = "Quality Of Life"; author = "Plimpton"; version = $modVersion
@@ -64,9 +64,9 @@ $manifest = [ordered]@{
             changes = $Changes
         },
         [ordered]@{
-            id = "Payload"; name = "Payload"; author = "Plimpton"; version = $payloadVersion
-            file = "Payload.dll"; asset = $payloadFile; folder = "Payload"; sha256 = (Sha (Join-Path $dist $payloadFile))
-            description = "MAINFRAME + Payload role (all players need it)"
+            id = "MoreGamemodes"; name = "More Gamemodes"; author = "Plimpton"; version = $moreGamemodesVersion
+            file = "MoreGamemodes.dll"; asset = $moreGamemodesFile; folder = "MoreGamemodes"; sha256 = (Sha (Join-Path $dist $moreGamemodesFile))
+            description = "Payload and Alphas game modes (all players need it)"
             changes = ""
         }
     )
@@ -134,9 +134,9 @@ function New-Icns([string]$png256) {
 }
 
 $script = [IO.File]::ReadAllText((Join-Path $root "MacLinux/install.sh"))
-$script = $script.Replace("__BEPINEX_VERSION__", $bepVersion).Replace("__QOL_VERSION__", $modVersion).Replace("__PAYLOAD_VERSION__", $payloadVersion)
+$script = $script.Replace("__BEPINEX_VERSION__", $bepVersion).Replace("__QOL_VERSION__", $modVersion).Replace("__MOREGAMEMODES_VERSION__", $moreGamemodesVersion)
 $qolBytes = [IO.File]::ReadAllBytes((Join-Path $dist $qolFile))
-$payBytes = [IO.File]::ReadAllBytes((Join-Path $dist $payloadFile))
+$moreGamemodesBytes = [IO.File]::ReadAllBytes((Join-Path $dist $moreGamemodesFile))
 
 # macOS : une appli "MINDNIGHT Mods Launcher.app" (le script s'ouvre en fenetres, sans terminal)
 $macZip = Join-Path $dist "MindnightMods-macOS-$Tag.zip"
@@ -166,7 +166,7 @@ Add-ZipBytes $zip "$app/MacOS/launcher" (Text-Bytes $macLauncher) 0x81ED
 Add-ZipBytes $zip "$app/Resources/install.sh" (Text-Bytes $script) 0x81ED
 Add-ZipBytes $zip "$app/Resources/AppIcon.icns" (New-Icns (Join-Path $root "Launcher/Resources/launcher.png")) 0x81A4
 Add-ZipBytes $zip "$app/Resources/mods/QualityOfLife.dll" $qolBytes 0x81A4
-Add-ZipBytes $zip "$app/Resources/mods/Payload.dll" $payBytes 0x81A4
+Add-ZipBytes $zip "$app/Resources/mods/MoreGamemodes.dll" $moreGamemodesBytes 0x81A4
 Add-ZipBytes $zip "$app/Resources/bepinex/$($unixBep.macos)" ([IO.File]::ReadAllBytes((Join-Path $cache $unixBep.macos))) 0x81A4
 Add-ZipBytes $zip "README (macOS).txt" ([IO.File]::ReadAllBytes((Join-Path $root "MacLinux/README-macOS.txt"))) 0x81A4
 $zip.Dispose()
@@ -190,14 +190,14 @@ Add-ZipBytes $zip "$lf/MINDNIGHT Mods Launcher.sh" (Text-Bytes $linLauncher) 0x8
 Add-ZipBytes $zip "$lf/MINDNIGHT Mods Launcher.desktop" (Text-Bytes $desktop) 0x81ED
 Add-ZipBytes $zip "$lf/files/install.sh" (Text-Bytes $script) 0x81ED
 Add-ZipBytes $zip "$lf/files/mods/QualityOfLife.dll" $qolBytes 0x81A4
-Add-ZipBytes $zip "$lf/files/mods/Payload.dll" $payBytes 0x81A4
+Add-ZipBytes $zip "$lf/files/mods/MoreGamemodes.dll" $moreGamemodesBytes 0x81A4
 Add-ZipBytes $zip "$lf/files/bepinex/$($unixBep.linux)" ([IO.File]::ReadAllBytes((Join-Path $cache $unixBep.linux))) 0x81A4
 Add-ZipBytes $zip "$lf/README.txt" ([IO.File]::ReadAllBytes((Join-Path $root "MacLinux/README-Linux.txt"))) 0x81A4
 $zip.Dispose()
 Set-ZipMadeByUnix $linZip
 
 Write-Host ""
-Write-Host "Release $Tag ready in dist/ (launcher $launcherVersion, QualityOfLife $modVersion, Payload $payloadVersion):"
+Write-Host "Release $Tag ready in dist/ (launcher $launcherVersion, QualityOfLife $modVersion, MoreGamemodes $moreGamemodesVersion):"
 Get-ChildItem $dist | ForEach-Object { "  {0,-28} {1,8} bytes" -f $_.Name, $_.Length }
 Write-Host ""
 Write-Host "Publish: create a GitHub release with tag '$Tag' and upload the 7 files of dist/."

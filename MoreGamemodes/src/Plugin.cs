@@ -6,22 +6,24 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Version de fichier lue par le launcher pour afficher la version installee.
-[assembly: System.Reflection.AssemblyVersion(Payload.ModInfo.Version)]
-[assembly: System.Reflection.AssemblyFileVersion(Payload.ModInfo.Version)]
+[assembly: System.Reflection.AssemblyVersion(MoreGamemodes.ModInfo.Version)]
+[assembly: System.Reflection.AssemblyFileVersion(MoreGamemodes.ModInfo.Version)]
 
-namespace Payload
+namespace MoreGamemodes
 {
     internal static class ModInfo
     {
-        public const string Guid = "plimpton.mindnight.payload";
-        public const string Name = "Payload";
+        public const string Guid = "plimpton.mindnight.moregamemodes";
+        public const string Name = "More Gamemodes";
         public const string Author = "Plimpton";
-        public const string Version = "0.1.5";
+        public const string Version = "0.2.0";
     }
 
     /// <summary>
-    /// Mod "Payload" : variante du mode MAINFRAME avec un role de plus, le Payload (un agent qui connait l'Admin
-    /// et le Scriptie). Le serveur ne connait pas ce role : les mods se le transmettent par le chat.
+    /// Mod "More Gamemodes" : modes de jeu inventes par la communaute, que le serveur ne connait pas. Le serveur joue
+    /// un mode de base, et les mods des joueurs se transmettent le reste par des messages codes dans le chat.
+    ///   - Payload : MAINFRAME avec un role de plus, le Payload (un agent qui voit l'Admin et le Scriptie).
+    ///   - Alphas : DEFAULT ou chaque joueur est Alpha ou Beta (les hackers Alpha hackent, les Beta securisent).
     /// </summary>
     [BepInPlugin(ModInfo.Guid, ModInfo.Name, ModInfo.Version)]
     public class Plugin : BaseUnityPlugin
@@ -41,6 +43,7 @@ namespace Payload
         {
             Safe("sandbox bridge", SandboxBridge.Tick);
             Safe("badge", Badge.Tick);
+            Safe("alphas", AlphasGame.Tick);
         }
 
         internal static void Safe(string what, System.Action a)

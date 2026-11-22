@@ -22,7 +22,7 @@ namespace MindnightModsLauncher
         public string Sha256;
         public string Description;
         public string Changes;
-        /// <summary>Coche par defaut dans le launcher (un mod "mode de jeu" comme Payload ne l'est pas).</summary>
+        /// <summary>Coche par defaut dans le launcher.</summary>
         public bool DefaultOn = true;
     }
 
@@ -39,10 +39,19 @@ namespace MindnightModsLauncher
             },
             new ModEntry
             {
-                Id = "Payload", Name = "Payload", Author = "Plimpton",
-                File = "Payload.dll", Folder = "Payload",
-                Description = "MAINFRAME + Payload role (all players need it)",
+                Id = "MoreGamemodes", Name = "More Gamemodes", Author = "Plimpton",
+                File = "MoreGamemodes.dll", Folder = "MoreGamemodes",
+                Description = "Payload and Alphas game modes (all players need it)",
             },
+        };
+
+        /// <summary>
+        /// Mods renommes (ancien id -> nouveau) : l'ancien id n'est plus jamais installe (meme s'il figure dans le
+        /// manifeste d'une ancienne release) et le reglage ModOff.ancien est repris sous le nouveau nom.
+        /// </summary>
+        public static readonly Dictionary<string, string> Renamed = new Dictionary<string, string>
+        {
+            ["Payload"] = "MoreGamemodes",
         };
 
         public static ModEntry Find(string id)
@@ -87,9 +96,11 @@ namespace MindnightModsLauncher
             foreach (var item in MiniJson.List(o, "mods"))
             {
                 if (!(item is Dictionary<string, object> md)) continue;
+                string id = MiniJson.Str(md, "id");
+                if (id != null && KnownMods.Renamed.ContainsKey(id)) continue; // ancien mod renomme (ex. Payload)
                 m.Mods.Add(new ModEntry
                 {
-                    Id = MiniJson.Str(md, "id"),
+                    Id = id,
                     Name = MiniJson.Str(md, "name"),
                     Author = MiniJson.Str(md, "author"),
                     Version = MiniJson.Str(md, "version"),
@@ -416,8 +427,12 @@ namespace MindnightModsLauncher
         }
 
         /// <summary>Supprime les anciens fichiers listes par le manifeste (et leur dossier s'il devient vide).</summary>
-        /// <summary>Anciens fichiers de mods connus du launcher (le mod "Dossier", renomme QualityOfLife).</summary>
-        public static readonly string[] KnownObsolete = { "Dossier/Dossier.dll" };
+        /// <summary>Anciens fichiers de mods connus du launcher ("Dossier" renomme QualityOfLife, "Payload" renomme MoreGamemodes).</summary>
+        public static readonly string[] KnownObsolete =
+        {
+            "Dossier/Dossier.dll",
+            "Payload/Payload.dll", "Payload/Payload.dll.disabled", "Payload/Payload.dll.download",
+        };
 
         /// <summary>
         /// Nettoie les restes d'anciennes versions dans BepInEx/plugins : anciens mods renommes, telechargements
