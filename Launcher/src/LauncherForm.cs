@@ -342,6 +342,9 @@ namespace MindnightModsLauncher
 
         // ------------------------------------------------------------------ logique
 
+        /// <summary>Pas de message quand tout va bien : la ligne de statut ne sert qu'aux erreurs et aux telechargements.</summary>
+        private void ClearStatus() => SetStatus("", Pixel.TextGray);
+
         private void SetStatus(string text, Color color, float prog = -1f)
         {
             if (InvokeRequired)
@@ -382,7 +385,7 @@ namespace MindnightModsLauncher
 
         private void Startup()
         {
-            SetStatus("Looking for MINDNIGHT...", Pixel.TextGray);
+            ClearStatus();
             gameDir = GameLocator.Find();
             BeginInvoke(new Action(() => { background?.Dispose(); background = null; Invalidate(); }));
             if (gameDir == null)
@@ -405,7 +408,7 @@ namespace MindnightModsLauncher
             }
             RefreshModRows();
 
-            SetStatus("Checking for updates...", Pixel.TextGray);
+            ClearStatus();
             try
             {
                 manifest = Updater.FetchManifest();
@@ -417,7 +420,6 @@ namespace MindnightModsLauncher
                 // GitHub injoignable : le launcher installe la copie du mod qu'il embarque.
                 if (modsEnabled) EnsureMods();
                 else RefreshModRows();
-                if (!modsEnabled) SetStatus("Mods disabled: the game will start vanilla.", Pixel.Warn);
                 return;
             }
 
@@ -558,9 +560,7 @@ namespace MindnightModsLauncher
                     }
                     if (target) EnsureMods();
                     else RefreshModRows();
-                    SetStatus(!any ? "Mods disabled: the game will start vanilla."
-                        : target ? mod.Name + " enabled." : mod.Name + " disabled: it won't be loaded.",
-                        target ? Pixel.Agent : Pixel.Warn);
+                    ClearStatus();
                 }
                 catch (Exception ex)
                 {
@@ -587,7 +587,7 @@ namespace MindnightModsLauncher
             {
                 int installed = Updater.InstallBundled(gameDir, OnProgress);
                 RefreshModRows();
-                SetStatus(installed > 0 ? "Mods installed. Ready to play!" : "Ready to play!", Pixel.Agent);
+                ClearStatus();
                 return;
             }
             if (!Updater.BepInExInstalled(gameDir))
@@ -605,7 +605,7 @@ namespace MindnightModsLauncher
                 updated++;
             }
             RefreshModRows(updatedFrom);
-            SetStatus(updated > 0 ? $"{updated} mod(s) updated. Ready to play!" : "Everything is up to date. Ready to play!", Pixel.Agent);
+            ClearStatus();
         }
 
         private void ToggleMods()
@@ -623,12 +623,12 @@ namespace MindnightModsLauncher
                         Updater.ClearUninstalled();
                         EnsureMods();
                         Updater.SetModsEnabled(gameDir, true);
-                        SetStatus("Mods enabled.", Pixel.Agent);
+                        ClearStatus();
                     }
                     else
                     {
                         Updater.SetModsEnabled(gameDir, false);
-                        SetStatus("Mods disabled: the game will start vanilla.", Pixel.Warn);
+                        ClearStatus();
                     }
                     modsEnabled = target;
                     RefreshModRows();

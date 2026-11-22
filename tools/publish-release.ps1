@@ -25,14 +25,14 @@ $token = (($cred | Where-Object { $_ -like "password=*" }) -replace "^password="
 if (-not $token) { throw "No GitHub credential found (log in once with git push)." }
 $headers = @{ Authorization = "token $token"; "User-Agent" = "mindnight-mods-release"; Accept = "application/vnd.github+json" }
 
-$mod = $manifest.mods[0]
 if (-not $Notes) {
-    $Notes = "**Download [MindnightModsLauncher.exe](https://github.com/$repo/releases/latest/download/MindnightModsLauncher.exe)**, run it, click PLAY. It installs BepInEx and the mods, and keeps everything up to date.`n`n" +
-             "- Launcher $($manifest.launcher.version)`n- $($mod.name) $($mod.version) by $($mod.author)`n`n" +
+    $list = ($manifest.mods | ForEach-Object { "- $($_.name) $($_.version) by $($_.author): $($_.description)" }) -join "`n"
+    $Notes = "**Download [MindnightModsLauncher.exe](https://github.com/$repo/releases/latest/download/MindnightModsLauncher.exe)**, run it, tick the mods you want, click PLAY. It installs BepInEx and the mods, and keeps everything up to date.`n`n" +
+             "- Launcher $($manifest.launcher.version)`n$list`n`n" +
              "Windows may warn you the first time (unsigned app): More info, then Run anyway."
 }
 
-$body = @{ tag_name = $tag; target_commitish = "main"; name = "$($mod.name) $($mod.version) + launcher $($manifest.launcher.version)"; body = $Notes; draft = $false; prerelease = $false } | ConvertTo-Json
+$body = @{ tag_name = $tag; target_commitish = "main"; name = "MINDNIGHT Mods $tag"; body = $Notes; draft = $false; prerelease = $false } | ConvertTo-Json
 $release = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$repo/releases" -Headers $headers -Body $body -ContentType "application/json"
 "release created: $($release.html_url)"
 
