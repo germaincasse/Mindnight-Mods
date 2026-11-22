@@ -33,11 +33,16 @@ namespace QualityOfLife
             Refresh();
         }
 
-        public static void Detach() => endButton = null;
+        public static void Detach()
+        {
+            endButton = null;
+            folderButton = null;
+        }
 
         public static void Refresh()
         {
             if (endButton != null) endButton.gameObject.SetActive(Settings.ChatExport.Value);
+            if (folderButton != null) folderButton.gameObject.SetActive(Settings.ChatExport.Value && lastExport != null);
         }
 
         public static void Export()
@@ -45,8 +50,10 @@ namespace QualityOfLife
             try
             {
                 string path = ExportWriter.Write();
+                lastExport = path;
                 Toast.Show("Game exported.", 5f);
                 Plugin.Log.LogInfo("Exported game log: " + path);
+                ShowFolderButton();
             }
             catch (Exception e)
             {
@@ -55,10 +62,52 @@ namespace QualityOfLife
             }
         }
 
+        private static Button folderButton;
+        private static string lastExport;
+
+        /// <summary>Apres un export : bouton "OPEN FOLDER" juste au-dessus du bouton d'export.</summary>
+        private static void ShowFolderButton()
+        {
+            if (endButton == null || !Game.Active) return;
+            if (folderButton == null)
+            {
+                var cont = Game.PM.ui.btnContinueToEndScreen;
+                if (cont == null) return;
+                var ert = (RectTransform)endButton.transform;
+                folderButton = MenuButtons.CloneButton(cont, ert.parent, "QolExportFolder", "OPEN FOLDER", OpenFolder);
+                var rt = (RectTransform)folderButton.transform;
+                rt.anchorMin = ert.anchorMin;
+                rt.anchorMax = ert.anchorMax;
+                rt.pivot = ert.pivot;
+                rt.sizeDelta = ert.sizeDelta;
+                rt.anchoredPosition = ert.anchoredPosition + new Vector2(0f, ert.sizeDelta.y + 10f);
+            }
+            folderButton.gameObject.SetActive(true);
+        }
+
+        /// <summary>Ouvre le dossier des exports (sous Windows, avec le dernier fichier selectionne).</summary>
+        private static void OpenFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                if (Application.platform == RuntimePlatform.WindowsPlayer && lastExport != null && File.Exists(lastExport))
+                    System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + lastExport + "\"");
+                else Application.OpenURL(new Uri(Folder).AbsoluteUri);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError(e);
+                Toast.Show("Could not open the folder: " + e.Message, 7f);
+            }
+        }
+
     }
 
     internal static class ExportWriter
     {
+        private static readonly Regex CodedMessage = new Regex(@"^\[(ALPHAS|PAYLOAD)\]\s+[0-9A-Z]{16}$");
+
         public static string Write()
         {
             var s = Game.S;
@@ -88,7 +137,7 @@ namespace QualityOfLife
             {
                 string role = roles.TryGetValue(p.Slot, out var rr) ? rr : "";
                 string tag = p.Tag > 0 ? "tag: " + Tags.Get(p.Tag).Label : "";
-                sb.AppendLine($"  {p.Number,2} - {p.Name,-22} {role,-9} {tag}".TrimEnd());
+                sb.AppendLine($"  {p.Number,2}. {p.Name,-22} {role,-9} {tag}".TrimEnd());
             }
             sb.AppendLine();
 
@@ -118,6 +167,8 @@ namespace QualityOfLife
             sb.AppendLine("CHAT");
             foreach (var line in s.Chat)
             {
+                // messages codes du mod More Gamemodes ("[ALPHAS] XXXX..."), illisibles : pas dans l'export
+                if (CodedMessage.IsMatch(Strip(line.Message).Trim())) continue;
                 string clock = line.TimeKnown ? new DateTime(line.UtcTicks, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm:ss") : "--:--:--";
                 string rel = line.TimeKnown && s.StartUtcTicks != 0 && line.UtcTicks >= s.StartUtcTicks
                     ? "+" + GameTimer.Format(TimeSpan.FromTicks(line.UtcTicks - s.StartUtcTicks))
@@ -137,7 +188,7 @@ namespace QualityOfLife
             foreach (var p in s.Players.OrderBy(x => x.Number))
             {
                 if (string.IsNullOrEmpty(p.Notes) && p.Tag == 0) continue;
-                sb.AppendLine($"  {p.Number} - {p.Name}{(p.Tag > 0 ? " [" + Tags.Get(p.Tag).Label + "]" : "")}:");
+                sb.AppendLine($"  {p.Number}. {p.Name}{(p.Tag > 0 ? " [" + Tags.Get(p.Tag).Label + "]" : "")}:");
                 if (!string.IsNullOrEmpty(p.Notes))
                     foreach (var l in p.Notes.Split('\n')) sb.AppendLine("    " + l.TrimEnd('\r'));
             }
@@ -153,7 +204,7 @@ namespace QualityOfLife
         private static string NumberedFrom(ChatLineData line)
         {
             var p = Game.S.Players.FirstOrDefault(x => x.Slot == line.Slot);
-            return p != null ? $"{p.Number} - {p.Name}: " : Strip(line.From);
+            return p != null ? $"{p.Number}. {p.Name}: " : Strip(line.From);
         }
 
         private static string Names(List<Guy> guys)

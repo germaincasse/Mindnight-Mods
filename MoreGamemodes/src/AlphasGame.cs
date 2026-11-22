@@ -50,6 +50,7 @@ namespace MoreGamemodes
         private static readonly System.Random rng = new System.Random();
 
         private static readonly Dictionary<int, Image> icons = new Dictionary<int, Image>();
+        private static readonly Dictionary<int, Image> formerIcons = new Dictionary<int, Image>(); // beta barre (Beta devenu Alpha)
         private static readonly Dictionary<PlayerInfoItem, string> roleTexts = new Dictionary<PlayerInfoItem, string>();
         private static Text compositionLine;
         private static pnlIntro introPanelDone;
@@ -90,6 +91,9 @@ namespace MoreGamemodes
 
         public static bool IsAlphasGame => active && PlayManager.Instance != null;
 
+        /// <summary>Distribution reussie : tout le monde a confirme les alignements recus.</summary>
+        public static bool Ready => IsAlphasGame && mask >= 0 && AllAcked(PlayManager.Instance);
+
         private static int Me(PlayManager pm) => pm != null && pm.localGuy != null ? pm.localGuy.Slot : -1;
 
         private static bool InitialAlpha(int slot) => mask >= 0 && slot >= 0 && slot < 16 && ((mask >> slot) & 1) == 1;
@@ -129,6 +133,13 @@ namespace MoreGamemodes
                 Plugin.Instance.StartCoroutine(WrongCount(pm));
                 return;
             }
+            if (!SandboxBridge.AlphasSelected && Lobby.LastPublic && HasBots(pm))
+            {
+                // lobby public complete par des bots : ils ne peuvent pas repondre aux messages codes
+                active = false;
+                Plugin.Instance.StartCoroutine(Announce(pm, Prefix + "Alphas can't be played with bots (public lobby with fewer than 5 players). This is a regular DEFAULT game."));
+                return;
+            }
             string key = PayloadGame.KeyOf(pm);
             ResetUi();
             if (active && key == gameKey)
@@ -147,6 +158,14 @@ namespace MoreGamemodes
             StartExchange(pm);
             if (SandboxBridge.AlphasSelected) Plugin.Instance.StartCoroutine(SandboxBridge.PlayAlphasBots(pm));
             Plugin.Log.LogInfo("Alphas: Alphas game, starting the exchange.");
+        }
+
+        /// <summary>Message du joueur 1, s'il a le mod.</summary>
+        private static IEnumerator Announce(PlayManager pm, string text)
+        {
+            yield return new WaitForSeconds(1.5f);
+            if (PlayManager.Instance != pm || Me(pm) != pm.GameSession.FirstPlayer) yield break;
+            yield return ChatOut.Send(text);
         }
 
         private static IEnumerator WrongCount(PlayManager pm)
@@ -212,8 +231,22 @@ namespace MoreGamemodes
             return m;
         }
 
-        private static bool AllAcked(PlayManager pm) =>
-            mask >= 0 && pm.GuysList.Where(g => g != null).All(g => g.Slot == distributor || acked.Contains(g.Slot));
+        /// <summary>
+        /// Tout le monde a confirme. Les bots ajoutes par le jeu (lobby de moins de 5 joueurs) n'ont pas de mod : on
+        /// n'attend alors que les vrais joueurs du lobby.
+        /// </summary>
+        private static bool AllAcked(PlayManager pm)
+        {
+            if (mask < 0 || pm == null) return false;
+            var others = pm.GuysList.Where(g => g != null && g.Slot != distributor).ToList();
+            if (others.All(g => acked.Contains(g.Slot))) return true;
+            int humans = SandboxBridge.AlphasSelected ? 0 : Lobby.HumanCount;
+            if (humans <= 0 || humans >= pm.GuysList.Count) return false;
+            return others.Count(g => acked.Contains(g.Slot)) >= humans - 1;
+        }
+
+        private static bool HasBots(PlayManager pm) =>
+            !SandboxBridge.AlphasSelected && Lobby.HumanCount > 0 && pm != null && Lobby.HumanCount < pm.GuysList.Count;
 
         /// <summary>Annonce en clair de celui qui a distribue (140 caracteres au plus).</summary>
         public static string ReadyText()
@@ -221,7 +254,9 @@ namespace MoreGamemodes
             var pm = PlayManager.Instance;
             if (pm == null || mask < 0) return Prefix + "Alphas mode is not ready: nobody handed out the alignments. Type " + RetryCommand + " to retry.";
             var missing = InNumberOrder(pm).Where(g => g.Slot != distributor && !acked.Contains(g.Slot)).Select(g => g.Username).ToList();
-            if (missing.Count == 0) return Prefix + "Alphas mode is ready: " + CompositionText(pm.GuysList.Count, false) + ".";
+            if (AllAcked(pm))
+                return Prefix + "Alphas mode is ready: " + CompositionText(pm.GuysList.Count, false) + "."
+                    + (HasBots(pm) ? " Bots don't follow the alignment rules." : "");
             return ChatOut.Fit(Prefix + "Alphas mode is not ready. No answer from ", "", missing, " (no More Gamemodes mod?). Type " + RetryCommand + " to retry.");
         }
 
@@ -304,13 +339,52 @@ namespace MoreGamemodes
             int me = Me(pm);
             int align = AlignmentOf(me);
             if (align == Alpha)
+            {
                 Block(panel.btnSecure, "You are " + AlphaArt.Word(true) + ": Alpha hackers must hack every node they are on.");
-            else if (align == Beta && pm.missionsSucceeded < BetaMayHackAt)
-                Block(panel.btnHack, "You are " + AlphaArt.Word(false) + ": Beta hackers must secure. Once " + BetaMayHackAt
-                    + " nodes are secured you may hack, and you become " + AlphaArt.Word(true) + " for the rest of the game.");
-            else if (align == Beta)
-                Tip(panel.btnHack, "2 nodes are secured: you may hack, but you become " + AlphaArt.Word(true) + " for the rest of the game.");
+                return;
+            }
+            if (align != Beta) return;
+            var team = pm.missionPhaseStartPacket?.Players ?? new int[0];
+            string a = AlphaArt.Word(true), b = AlphaArt.Word(false);
+            switch (BetaMayHack(me, team, pm.missionsSucceeded))
+            {
+                case BetaChoice.AlphaOnNode:
+                    Block(panel.btnHack, "You are " + b + " and an " + a + " teammate is on this node: " + b + " hackers secure when an " + a + " is with them.");
+                    break;
+                case BetaChoice.TooEarly:
+                    Block(panel.btnHack, "You are " + b + ": you can't hack a 2-player node before " + BetaMayHackAt + " nodes are secured.");
+                    break;
+                case BetaChoice.BigNode:
+                    Tip(panel.btnHack, "No " + a + " on this node: you may hack it, and you become " + a + " for the rest of the game."
+                        + (team.Count(s => s != me && IsKnownHacker(pm, s) && AlignmentOf(s) == Beta) > 0 ? " Another " + b + " is with you: only one of you should hack." : ""));
+                    break;
+                case BetaChoice.LateTwoNode:
+                    Tip(panel.btnHack, BetaMayHackAt + " nodes are secured: you may hack this 2-player node, and you become " + a + " for the rest of the game.");
+                    break;
+            }
         }
+
+        private enum BetaChoice { AlphaOnNode, TooEarly, BigNode, LateTwoNode }
+
+        /// <summary>
+        /// Regle des Beta (communaute) : un Beta securise toujours si un Alpha de son equipe est sur le noeud. Sinon il
+        /// peut hacker un noeud de 3 joueurs ou plus, ou un noeud de 2 joueurs une fois 2 noeuds securises ; il devient
+        /// alors Alpha pour le reste de la partie.
+        /// </summary>
+        private static BetaChoice BetaMayHack(int me, int[] team, int secured)
+        {
+            var pm = PlayManager.Instance;
+            if (team.Any(s => s != me && IsKnownHacker(pm, s) && AlignmentOf(s) == Alpha)) return BetaChoice.AlphaOnNode;
+            if (team.Length >= 3) return BetaChoice.BigNode;
+            return secured >= BetaMayHackAt ? BetaChoice.LateTwoNode : BetaChoice.TooEarly;
+        }
+
+        private static bool IsKnownHacker(PlayManager pm, int slot) =>
+            pm != null && pm.GameSession?.KnownHackers != null && pm.GameSession.KnownHackers.Contains(slot);
+
+        /// <summary>Texte de la regle des Beta, pour les infobulles et l'intro.</summary>
+        public const string BetaRule = "Beta hackers secure. A Beta may hack only when no Alpha teammate is on the node: on a node of 3 or more players, "
+            + "or on a 2-player node once 2 nodes are secured. Hacking turns them Alpha for the rest of the game.";
 
         private static readonly List<TooltipTrigger> addedTips = new List<TooltipTrigger>();
 
@@ -375,6 +449,14 @@ namespace MoreGamemodes
             tt.tooltipString = text;
         }
 
+        /// <summary>Test (commande "turn N" de QualityOfLife) : ce siege devient Alpha, comme s'il avait hacke en Beta.</summary>
+        internal static void DebugTurn(int slot)
+        {
+            if (!IsAlphasGame) return;
+            declared.Add(slot);
+            RefreshUi(PlayManager.Instance);
+        }
+
         /// <summary>Le joueur hacke : s'il etait Beta, il devient Alpha pour le reste de la partie.</summary>
         public static void OnLocalHack()
         {
@@ -383,7 +465,7 @@ namespace MoreGamemodes
             int me = Me(pm);
             if (AlignmentOf(me) != Beta) return;
             declared.Add(me);
-            ChatOut.System(Prefix + "You hacked as a " + AlphaArt.Word(false) + ": you are now " + AlphaArt.Word(true) + " for the rest of the game.");
+            ChatOut.System(Prefix + "You hacked, so you are now <s>" + AlphaArt.Word(false) + "</s> " + AlphaArt.Word(true) + " for the rest of the game.");
             RefreshUi(pm);
         }
 
@@ -423,6 +505,7 @@ namespace MoreGamemodes
         private static void ResetUi()
         {
             icons.Clear();
+            formerIcons.Clear();
             roleTexts.Clear();
             compositionLine = null;
             introPanelDone = null;
@@ -456,6 +539,7 @@ namespace MoreGamemodes
 
         private const float IconSize = 56f;      // 4 pixels ecran par pixel de la lettre (beta : 14 de haut)
         private const float IconSideOffset = 70f; // du centre du personnage au centre de la lettre
+        private const float IconDrop = 40f;       // sous le milieu du personnage, vers ses jambes
 
         /// <summary>
         /// Grande lettre grecque a cote du personnage, a mi-hauteur, du cote interieur de l'ecran (le marteau de
@@ -488,8 +572,37 @@ namespace MoreGamemodes
             img.sprite = AlphaArt.Symbol(align == Alpha);
             var tip = img.GetComponent<TooltipTrigger>();
             if (tip != null) tip.tooltipString = IconTip(g, align == Alpha);
-            PlaceBesideBody(g, img.rectTransform);
+            float outward = PlaceBesideBody(g, img.rectTransform);
+
+            // Beta devenu Alpha : un beta barre, plus petit, juste apres l'alpha (en s'eloignant du personnage)
+            bool turned = align == Alpha && !InitialAlpha(g.Slot);
+            formerIcons.TryGetValue(g.Slot, out var former);
+            if (turned && former == null)
+            {
+                var go = new GameObject("MgAlignFormer", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(img.transform.parent, false);
+                former = go.GetComponent<Image>();
+                former.raycastTarget = true;
+                former.preserveAspect = true;
+                former.sprite = AlphaArt.StruckBeta();
+                go.AddComponent<TooltipTrigger>();
+                var frt = former.rectTransform;
+                frt.anchorMin = img.rectTransform.anchorMin;
+                frt.anchorMax = img.rectTransform.anchorMax;
+                frt.pivot = new Vector2(0.5f, 0.5f);
+                frt.sizeDelta = new Vector2(FormerSize, FormerSize);
+                formerIcons[g.Slot] = former;
+            }
+            if (former == null) return;
+            if (former.gameObject.activeSelf != turned) former.gameObject.SetActive(turned);
+            if (!turned) return;
+            var ftip = former.GetComponent<TooltipTrigger>();
+            if (ftip != null) ftip.tooltipString = img.GetComponent<TooltipTrigger>()?.tooltipString;
+            former.rectTransform.localPosition = img.rectTransform.localPosition + new Vector3(outward * (IconSize + FormerSize) / 2f, 0f, 0f);
+            former.rectTransform.localScale = img.rectTransform.localScale;
         }
+
+        private const float FormerSize = 40f;
 
         /// <summary>Infobulle de la lettre grecque : son alignement et ce qu'il impose.</summary>
         private static string IconTip(Guy g, bool alpha)
@@ -497,7 +610,7 @@ namespace MoreGamemodes
             var pm = PlayManager.Instance;
             string word = AlphaArt.Word(alpha);
             string rule = alpha ? "Alpha hackers must hack every node they are on."
-                : "Beta hackers must secure. Once 2 nodes are secured, a Beta may hack, and becomes Alpha for the rest of the game.";
+                : BetaRule;
             bool turned = alpha && !InitialAlpha(g.Slot);
             if (gameEnded)
                 return g.Username + " was " + word + (turned ? " (turned Alpha by hacking during the game)." : ".");
@@ -507,11 +620,12 @@ namespace MoreGamemodes
             return "Your hacker teammate " + g.Username + " is " + word + (turned ? " (turned Alpha by hacking)" : "") + ". " + rule;
         }
 
-        private static void PlaceBesideBody(Guy g, RectTransform rt)
+        /// <summary>Place la lettre ; rend le sens (local) qui s'eloigne du personnage.</summary>
+        private static float PlaceBesideBody(Guy g, RectTransform rt)
         {
             var body = Body(g);
             var parent = rt.parent as RectTransform;
-            if (body == null || parent == null) return;
+            if (body == null || parent == null) return 1f;
             Vector3 center = parent.InverseTransformPoint(body.TransformPoint(body.rect.center));
             // cote interieur : vers le milieu de la table (moyenne des positions des joueurs)
             var pm = PlayManager.Instance;
@@ -521,10 +635,11 @@ namespace MoreGamemodes
             mid = n > 0 ? mid / n : 0f;
             float side = g.transform.position.x < mid ? 1f : -1f;
             float flip = parent.lossyScale.x < 0f ? -1f : 1f;
-            rt.localPosition = new Vector3(center.x + side * flip * IconSideOffset, center.y, 0f);
+            rt.localPosition = new Vector3(center.x + side * flip * IconSideOffset, center.y - IconDrop, 0f);
             // la lettre ne doit pas etre a l'envers quand le personnage est retourne
             float sx = rt.parent.lossyScale.x < 0f ? -1f : 1f;
             if (!Mathf.Approximately(rt.localScale.x, sx)) rt.localScale = new Vector3(sx, 1f, 1f);
+            return side * flip;
         }
 
         /// <summary>Plus grande image du personnage (son sprite anime), ombre exclue.</summary>
@@ -548,24 +663,64 @@ namespace MoreGamemodes
             var panel = pm.ui?.pnlPlayerInfo;
             if (panel?.Items == null || panel.Items.Count == 0) return;
             int me = Me(pm);
-            SetRole(panel.Items[0], KnownAlignment(me));
+            SetRole(panel.Items[0], me);
             if (pm.IsHacker && pm.GameSession.KnownHackers != null)
             {
                 var mates = pm.GameSession.KnownHackers.Where(s => s != me).ToList();
-                for (int i = 0; i < mates.Count && i + 1 < panel.Items.Count; i++) SetRole(panel.Items[i + 1], KnownAlignment(mates[i]));
+                for (int i = 0; i < mates.Count && i + 1 < panel.Items.Count; i++) SetRole(panel.Items[i + 1], mates[i]);
             }
         }
 
-        private static void SetRole(PlayerInfoItem item, int align)
+        /// <summary>"Hacker  Alpha", ou "Hacker  Beta Alpha" avec Beta barre pour un Beta devenu Alpha.</summary>
+        private static void SetRole(PlayerInfoItem item, int slot)
         {
+            int align = KnownAlignment(slot);
             if (item == null || item.txtRole == null || align == 0) return;
-            if (!roleTexts.TryGetValue(item, out var original)) roleTexts[item] = original = item.txtRole.text;
-            string text = original + "  " + AlphaArt.Word(align == Alpha);
-            if (item.txtRole.text != text)
+            var txt = item.txtRole;
+            if (!roleTexts.TryGetValue(item, out var original)) roleTexts[item] = original = txt.text;
+            bool turned = align == Alpha && !InitialAlpha(slot);
+            string head = original + "  ";
+            string text = head + (turned ? AlphaArt.Word(false) + " " + AlphaArt.Word(true) : AlphaArt.Word(align == Alpha));
+            if (txt.text != text)
             {
-                item.txtRole.supportRichText = true;
-                item.txtRole.text = text;
+                txt.supportRichText = true;
+                txt.text = text;
             }
+            var strike = txt.transform.Find("MgStrike");
+            if (!turned)
+            {
+                if (strike != null) strike.gameObject.SetActive(false);
+                return;
+            }
+            Image line;
+            if (strike == null)
+            {
+                var go = new GameObject("MgStrike", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(txt.transform, false);
+                line = go.GetComponent<Image>();
+                line.raycastTarget = false;
+                line.color = new Color32(0xED, 0x1C, 0x25, 0xFF);
+            }
+            else line = strike.GetComponent<Image>();
+            line.gameObject.SetActive(true);
+            // le mot "Beta" commence apres "Hacker  " et finit avant l'espace qui precede "Alpha"
+            float x0 = TextWidth(txt, head), x1 = TextWidth(txt, head + AlphaArt.Word(false));
+            float y = txt.alignment == TextAnchor.UpperLeft || txt.alignment == TextAnchor.UpperCenter || txt.alignment == TextAnchor.UpperRight ? 1f
+                : txt.alignment == TextAnchor.LowerLeft || txt.alignment == TextAnchor.LowerCenter || txt.alignment == TextAnchor.LowerRight ? 0f : 0.5f;
+            var rt = line.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, y);
+            rt.pivot = new Vector2(0f, 0.5f);
+            float lineH = txt.fontSize;
+            rt.sizeDelta = new Vector2(Mathf.Max(2f, x1 - x0 + 2f), Mathf.Max(2f, Mathf.Round(txt.fontSize / 8f)));
+            rt.anchoredPosition = new Vector2(x0 - 1f, y == 1f ? -lineH / 2f : y == 0f ? lineH / 2f : 0f);
+        }
+
+        /// <summary>Largeur d'un texte (balises comprises) dans la police et la taille du composant.</summary>
+        private static float TextWidth(Text t, string s)
+        {
+            var settings = t.GetGenerationSettings(new Vector2(10000f, t.rectTransform.rect.height));
+            settings.richText = true;
+            return t.cachedTextGeneratorForLayout.GetPreferredWidth(s, settings) / t.pixelsPerUnit;
         }
 
         /// <summary>Sous "N HACKERS IN THE GAME" : combien d'Alphas, de Betas et de joueurs tires au hasard.</summary>
@@ -581,15 +736,16 @@ namespace MoreGamemodes
                 compositionLine.color = new Color(0.78f, 0.78f, 0.78f, 1f);
                 compositionLine.fontSize = Mathf.RoundToInt(src.fontSize * 0.8f);
                 var tip = compositionLine.GetComponent<TooltipTrigger>() ?? compositionLine.gameObject.AddComponent<TooltipTrigger>();
-                tip.tooltipString = "Alphas mode: every player is Alpha or Beta. Alpha hackers must hack, Beta hackers must secure "
-                    + "(a Beta may hack once 2 nodes are secured, and turns Alpha). Hackers know their teammates' alignment.";
+                tip.tooltipString = "Alphas mode: every player is Alpha or Beta. Alpha hackers must hack. " + BetaRule
+                    + " Hackers know their teammates' alignment.";
             }
             string text = CompositionText(pm.GuysList.Count, true).ToUpperInvariant();
             text = Regex.Replace(text, "<COLOR=#([0-9A-F]{6})>", "<color=#$1>").Replace("</COLOR>", "</color>");
             if (compositionLine.text != text) compositionLine.text = text;
             int idx = src.transform.GetSiblingIndex() + 1;
             if (compositionLine.transform.GetSiblingIndex() != idx) compositionLine.transform.SetSiblingIndex(idx);
-            if (compositionLine.gameObject.activeSelf != src.gameObject.activeSelf) compositionLine.gameObject.SetActive(src.gameObject.activeSelf);
+            // toujours visible, meme pour un hacker (le jeu lui cache la ligne des hackers) ; le panneau parent gere le reste
+            if (!compositionLine.gameObject.activeSelf) compositionLine.gameObject.SetActive(true);
         }
 
         /// <summary>
@@ -614,9 +770,10 @@ namespace MoreGamemodes
                 line = shortLine = "You are " + AlphaArt.Word(true) + ": hack every node you are on.";
             else
             {
-                line = "You are " + AlphaArt.Word(false) + ": you must secure. Once 2 nodes are secured you may hack, "
-                    + "and you become " + AlphaArt.Word(true) + " for the rest of the game.";
-                shortLine = "You are " + AlphaArt.Word(false) + ": secure. Once 2 nodes are secured you may hack and turn " + AlphaArt.Word(true) + ".";
+                line = "You are " + AlphaArt.Word(false) + ": you secure. With no " + AlphaArt.Word(true) + " teammate on the node, you may hack "
+                    + "a node of 3 or more players, or a 2-player node once 2 nodes are secured, and you become " + AlphaArt.Word(true) + " for the rest of the game.";
+                shortLine = "You are " + AlphaArt.Word(false) + ": secure. Without an " + AlphaArt.Word(true) + " on the node, you may hack 3+ nodes "
+                    + "(2-player nodes once 2 are secured) and turn " + AlphaArt.Word(true) + ".";
             }
             if (pm.IsHacker && pm.GameSession.KnownHackers != null)
             {
@@ -680,10 +837,14 @@ namespace MoreGamemodes
             yield return new WaitForSeconds(1.5f); // laisse arriver les messages "devenu Alpha"
             if (PlayManager.Instance != pm) yield break;
             var guys = InNumberOrder(pm).ToList();
-            string Names(bool alpha) => string.Join(", ", guys.Where(g => (AlignmentOf(g.Slot) == Alpha) == alpha).Select(g => PlayerColors.GuyName(g)).ToArray());
-            var turned = guys.Where(g => !InitialAlpha(g.Slot) && AlignmentOf(g.Slot) == Alpha).Select(g => PlayerColors.GuyName(g)).ToList();
+            // un Beta devenu Alpha est liste avec les Alphas, suivi de "(Beta)" barre
+            string Label(Guy g) => PlayerColors.GuyName(g) + (!InitialAlpha(g.Slot) && AlignmentOf(g.Slot) == Alpha ? " (<s>" + AlphaArt.Word(false) + "</s>)" : "");
+            string Names(bool alpha)
+            {
+                var list = guys.Where(g => (AlignmentOf(g.Slot) == Alpha) == alpha).Select(Label).ToArray();
+                return list.Length > 0 ? string.Join(", ", list) : "none";
+            }
             string text = Prefix + AlphaArt.Word(true, true) + ": " + Names(true) + ". " + AlphaArt.Word(false, true) + ": " + Names(false) + ".";
-            if (turned.Count > 0) text += " Turned Alpha: " + string.Join(", ", turned.ToArray()) + ".";
             ChatOut.System(text);
             RefreshUi(pm);
         }

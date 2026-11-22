@@ -80,14 +80,16 @@ namespace QualityOfLife
         }
 
         /// <summary>Mot en degrade, une couleur par lettre (texte riche).</summary>
-        public static string Word(bool isAlpha)
+        public static string Word(bool isAlpha) =>
+            isAlpha ? Gradient("ALPHA", AlphaTop, AlphaBottom) : Gradient("BETA", BetaTop, BetaBottom);
+
+        /// <summary>N'importe quel mot en degrade de a vers b, une couleur par lettre.</summary>
+        public static string Gradient(string word, Color32 a, Color32 b)
         {
-            string word = isAlpha ? "ALPHA" : "BETA";
-            Color32 a = isAlpha ? AlphaTop : BetaTop, b = isAlpha ? AlphaBottom : BetaBottom;
             var sb = new System.Text.StringBuilder();
             for (int i = 0; i < word.Length; i++)
             {
-                var c = Color32.Lerp(a, b, i / (float)(word.Length - 1));
+                var c = Color32.Lerp(a, b, word.Length > 1 ? i / (float)(word.Length - 1) : 0f);
                 sb.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(c)).Append('>').Append(word[i]).Append("</color>");
             }
             return sb.ToString();

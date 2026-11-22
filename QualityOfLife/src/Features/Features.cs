@@ -16,6 +16,7 @@ namespace QualityOfLife
             Safe("flags", () => CountryFlags.AttachGame(pm));
             Safe("chat", () => ChatFeature.Attach(pm));
             Safe("chat resize", () => ChatResize.Attach(pm));
+            Safe("vote history", () => VoteHistoryView.Attach(pm));
             Safe("nodes", NodePips.Refresh);
             Safe("timer", () => GameTimer.Attach(pm));
             Safe("game mode", () => GameModeBadge.Attach(pm));
@@ -35,6 +36,7 @@ namespace QualityOfLife
                 NotesPopup.Close();
                 ChatFeature.Detach();
                 ChatResize.Detach();
+                VoteHistoryView.Detach();
                 GameTimer.Detach();
                 GameModeBadge.Detach();
                 ExportFeature.Detach();
@@ -51,6 +53,7 @@ namespace QualityOfLife
             Safe("refresh flags", CountryFlags.Refresh);
             Safe("refresh chat", ChatFeature.Refresh);
             Safe("refresh chat size", ChatResize.Refresh);
+            Safe("refresh vote history", VoteHistoryView.Refresh);
             Safe("refresh nodes", NodePips.Refresh);
             Safe("refresh export", ExportFeature.Refresh);
             Safe("refresh popup", NotesPopup.Refresh);
@@ -61,6 +64,7 @@ namespace QualityOfLife
         {
             Safe("timer tick", GameTimer.Tick, once: true);
             Safe("game mode tick", GameModeBadge.Tick, once: true);
+            Safe("vote history tick", VoteHistoryView.Tick, once: true);
             Safe("esc", InputGuard.HandleEscape, once: true);
             Safe("pause menu", PauseMenu.Tick, once: true);
             Safe("popup tick", NotesPopup.Tick, once: true);

@@ -114,10 +114,10 @@ namespace QualityOfLife
 
         public static string Hex(Guy g) => Theme.ToHex(ColorOf(g));
 
-        /// <summary>"3 - Nom" en couleur du joueur (texte riche).</summary>
-        public static string RichLabel(Guy g) => $"<color={Hex(g)}>{Number(g.Slot)} - </color>{PlayerColors.GuyName(g)}";
+        /// <summary>"3. Nom" en couleur du joueur (texte riche).</summary>
+        public static string RichLabel(Guy g) => $"<color={Hex(g)}>{Number(g.Slot)}. </color>{PlayerColors.GuyName(g)}";
 
-        public static string PlainLabel(Guy g) => g == null ? "?" : $"{Number(g.Slot)} - {g.Username}";
+        public static string PlainLabel(Guy g) => g == null ? "?" : $"{Number(g.Slot)}. {g.Username}";
 
         public static List<Guy> GuysByNumber()
         {

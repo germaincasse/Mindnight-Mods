@@ -128,6 +128,12 @@ namespace QualityOfLife
                     else if (cmd.StartsWith("quietsandbox ")) Features.Safe("cmd quiet sandbox", () => StartTestGame(cmd.Substring(13), true));
                     else if (cmd == "endgame") Features.Safe("cmd endgame", Sandbox.EndGameNow);
                     else if (cmd == "mods") Features.Safe("cmd mods", ModsPanel.Open);
+                    else if (cmd == "export") Features.Safe("cmd export", ExportFeature.Export);
+                    else if (cmd == "nuke") Features.Safe("cmd nuke", () => Sandbox.ForceNuke = true);
+                    else if (cmd == "dumpvh") Features.Safe("cmd dumpvh", VoteHistoryDump.Dump);
+                    else if (cmd == "notestab") Features.Safe("cmd notestab", () => { var tg = Game.PM.ui.ChatControl.GetComponent<Mindnight.UI.Controls.ToggleGroup>(); tg.Buttons[tg.Buttons.Length - 1].Button.onClick.Invoke(); });
+                    else if (cmd == "votes") Features.Safe("cmd votes", () => { var tg = Game.PM.ui.ChatControl.GetComponent<Mindnight.UI.Controls.ToggleGroup>(); tg.OnToggleButton(tg.Buttons[1]); });
+                    else if (cmd.StartsWith("turn ")) Features.Safe("cmd turn", () => HarmonyLib.AccessTools.Method("MoreGamemodes.AlphasGame:DebugTurn")?.Invoke(null, new object[] { int.Parse(cmd.Substring(5)) }));
                     else if (cmd == "leaderboard") Features.Safe("cmd leaderboard", () =>
                         HarmonyLib.Traverse.Create(UnityEngine.Object.FindObjectOfType<Mindnight.UI.Screens.MainMenuScreen>())
                             .Field("btnLeaderboard").GetValue<UnityEngine.UI.Button>().onClick.Invoke());

@@ -404,8 +404,15 @@ namespace QualityOfLife
 
         /// <summary>Soupcon public : +1 par noeud hacke ou le joueur etait, -0,4 par noeud securise.</summary>
         private static readonly Dictionary<int, float> suspicion = new Dictionary<int, float>();
-        /// <summary>Combien de fois un joueur a refuse une equipe avec un hacker (le Nuker s'en sert pour trouver l'Admin).</summary>
-        private static readonly Dictionary<int, int> refusedHackerTeams = new Dictionary<int, int>();
+        /// <summary>
+        /// Ce que le Nuker retient de chaque joueur pour trouver l'Admin (qui connait les hackers) : refuser les equipes
+        /// avec un hacker et proposer des equipes propres le trahit ; accepter ou proposer un hacker l'innocente.
+        /// </summary>
+        private static readonly Dictionary<int, float> adminScore = new Dictionary<int, float>();
+        private static void AddAdminScore(int slot, float v) => adminScore[slot] = (adminScore.TryGetValue(slot, out var s) ? s : 0f) + v;
+
+        /// <summary>Test (commande "nuke") : la partie passe a la phase de nuke a la fin du noeud en cours.</summary>
+        internal static bool ForceNuke;
 
         private static float Sus(int slot) => suspicion.TryGetValue(slot, out var v) ? v : 0f;
         private static bool IsHacker(int slot) => hackers.Contains(slot);
@@ -458,15 +465,18 @@ namespace QualityOfLife
         /// un agent refuse les joueurs passes par un noeud hacke. Le hammer est toujours accepte.</summary>
         private static bool BotVote(int bot, int[] team, bool hammer)
         {
+            // au hammer, les bots acceptent n'importe quelle equipe ; sinon, rarement une equipe dont ils ne sont pas
             if (hammer) return true;
-            if (bot == adminSeat) return !team.Any(IsHacker);
+            bool onTeam = team.Contains(bot);
+            if (bot == adminSeat) return !team.Any(IsHacker) && (onTeam || Chance(0.6));
             if (IsHacker(bot))
             {
                 var known = KnownHackers(bot);
-                return team.Any(known.Contains) || Chance(0.25);
+                if (team.Any(s => s != bot && known.Contains(s))) return Chance(0.9);
+                return onTeam ? Chance(0.85) : Chance(0.15);
             }
-            if (team.Max(s => Sus(s)) >= 1f) return Chance(0.15);
-            return team.Contains(bot) ? Chance(0.9) : Chance(0.65);
+            if (team.Max(s => Sus(s)) >= 1f) return Chance(0.1);
+            return onTeam ? Chance(0.9) : Chance(0.2);
         }
 
         // ---- skins
@@ -546,7 +556,8 @@ namespace QualityOfLife
             var minHacks = new[] { 1, 1, 1, n >= 7 ? 2 : 1, 1 };
             int first = FirstSlot;
             suspicion.Clear();
-            refusedHackerTeams.Clear();
+            adminScore.Clear();
+            ForceNuke = false;
             deduceSaid = false;
             lastNuked = -1;
             var skins = OwnedSkins();
@@ -619,7 +630,7 @@ namespace QualityOfLife
             Toast.Show("Offline test game: the bots play every phase with you. F9 ends the game.", 8f);
 
             int proposer = first, secured = 0, hacked = 0;
-            for (int node = 1; node <= 5 && secured < 3 && hacked < 3; node++)
+            for (int node = 1; node <= 5 && secured < 3 && hacked < 3 && !ForceNuke; node++)
             {
                 // ---- discussion
                 localSkip = false;
@@ -685,6 +696,7 @@ namespace QualityOfLife
                     }
 
                     Inject(new SelectPhaseEndPacket { Proposer = proposer, SelectedTeam = team, Passed = false });
+                    AddAdminScore(proposer, team.Any(IsHacker) ? -3f : 1.5f);
                     localVote = 0;
                     Inject(new VotePhaseStartPacket { Players = team, Duration = 30000, Proposer = proposer });
                     if (hammer && Chance(0.7)) Banter(HammerLines, Rand(0.5f, 1.5f));
@@ -703,9 +715,9 @@ namespace QualityOfLife
                     yield return Wait(1f);
                     if (!Alive) yield break;
                     votes[LocalSlot] = localVote != 2;
-                    if (team.Any(IsHacker))
-                        foreach (var kv in votes)
-                            if (!kv.Value) refusedHackerTeams[kv.Key] = (refusedHackerTeams.TryGetValue(kv.Key, out var r) ? r : 0) + 1;
+                    bool dirty = team.Any(IsHacker);
+                    foreach (var kv in votes)
+                        AddAdminScore(kv.Key, dirty ? (kv.Value ? -2f : 2f) : (kv.Value ? 0.5f : -0.5f));
 
                     var votesFor = votes.Where(kv => kv.Value).Select(kv => kv.Key).OrderBy(s => s).ToArray();
                     var votesAgainst = votes.Where(kv => !kv.Value).Select(kv => kv.Key).OrderBy(s => s).ToArray();
@@ -727,7 +739,8 @@ namespace QualityOfLife
                 else yield return Wait(Rand(3f, 5f));
                 if (!Alive) yield break;
                 // les hackers hackent tous les noeuds, sauf de temps en temps un noeud a 2 joueurs (pour gagner la confiance)
-                int hacks = team.Count(s => IsHacker(s) && s != LocalSlot && BotHacks(s, team.Length, secured));
+                bool betaHacked = false; // ALPHAS : un seul Beta hacke un noeud (ils se mettent d'accord)
+                int hacks = team.Count(s => IsHacker(s) && s != LocalSlot && BotHacks(s, team, secured, ref betaHacked));
                 if (localMission == 2) hacks++;
                 bool failed = hacks >= minHacks[node - 1];
                 Inject(new MissionPhaseEndPacket { Mission = node, Failed = failed, NumHacks = hacks, Proposer = proposer });
@@ -747,7 +760,7 @@ namespace QualityOfLife
 
             yield return Wait(1.5f);
             if (!Alive) yield break;
-            if (secured >= 3 && (Mode == ModeMainframe || Mode == ModePayload) && nukerSeat >= 0)
+            if ((secured >= 3 || ForceNuke) && (Mode == ModeMainframe || Mode == ModePayload) && nukerSeat >= 0)
             {
                 // MAINFRAME : les agents ont gagne, le Nuker a une chance de trouver l'Admin
                 var nukeable = Enumerable.Range(0, players).Where(s => !IsHacker(s)).ToArray();
@@ -766,13 +779,18 @@ namespace QualityOfLife
                 {
                     yield return Wait(Rand(4f, 7f));
                     if (!Alive) yield break;
-                    // plutot celui qui a le plus refuse les equipes avec un hacker (c'est ce que ferait l'Admin)
-                    target = Chance(0.7)
-                        ? nukeable.OrderByDescending(s => refusedHackerTeams.TryGetValue(s, out var r) ? r : 0).ThenBy(_ => rng.Next()).First()
-                        : nukeable[rng.Next(nukeable.Length)];
-                    Inject(new NukeUpdateSelectPacket { Slots = new[] { target }, Submit = false });
-                    yield return Wait(2f);
-                    if (!Alive) yield break;
+                    // le joueur qui se comporte le plus comme l'Admin (le plus souvent), sinon le deuxieme, parfois au hasard
+                    var ranked = nukeable.OrderByDescending(s => adminScore.TryGetValue(s, out var v) ? v : 0f).ThenBy(_ => rng.Next()).ToArray();
+                    double roll = rng.NextDouble();
+                    target = roll < 0.7 || ranked.Length < 2 ? ranked[0] : roll < 0.9 ? ranked[1] : nukeable[rng.Next(nukeable.Length)];
+                    Plugin.Log.LogInfo("Sandbox nuke scores: " + string.Join(", ", ranked.Select(s => $"{names[s]} {(adminScore.TryGetValue(s, out var v) ? v : 0f):0.#}{(s == adminSeat ? " (Admin)" : "")}").ToArray()));
+                    // il hesite un peu entre ses suspects avant de choisir, comme un joueur
+                    foreach (int look in ranked.Take(2).Reverse().Concat(new[] { target }))
+                    {
+                        Inject(new NukeUpdateSelectPacket { Slots = new[] { look }, Submit = false });
+                        yield return Wait(Rand(1f, 1.8f));
+                        if (!Alive) yield break;
+                    }
                 }
                 Inject(new NukePhaseEndPacket { Nuker = nukerSeat, SelectedAgent = target, NodeNumber = lastNode });
                 lastNuked = target;
@@ -825,21 +843,25 @@ namespace QualityOfLife
 
         /// <summary>
         /// Un bot hacker hacke-t-il ce noeud ? Hors ALPHAS : oui, sauf parfois sur un noeud a 2 (pour gagner la
-        /// confiance). En ALPHAS : un Alpha hacke toujours, un Beta securise, sauf une fois sur deux quand 2 noeuds sont
-        /// deja securises (il devient alors Alpha).
+        /// confiance). En ALPHAS : un Alpha hacke toujours. Un Beta securise si un Alpha est sur le noeud ; sinon il peut
+        /// hacker un noeud de 3 joueurs ou plus, ou un noeud de 2 une fois 2 noeuds securises (une fois sur deux, un seul
+        /// Beta par noeud), et il devient alors Alpha.
         /// </summary>
-        private static bool BotHacks(int slot, int teamSize, int securedSoFar)
+        private static bool BotHacks(int slot, int[] team, int securedSoFar, ref bool betaHacked)
         {
-            if (Mode != ModeAlphas) return !(teamSize == 2 && Chance(0.35));
+            if (Mode != ModeAlphas) return !(team.Length == 2 && Chance(0.35));
             int a = Alignment(slot);
             if (a == 1) return true;
             if (a == 2)
             {
-                if (securedSoFar < 2 || !Chance(0.5)) return false;
+                if (team.Any(o => o != slot && IsHacker(o) && Alignment(o) == 1)) return false;
+                bool allowed = team.Length >= 3 || securedSoFar >= 2;
+                if (!allowed || betaHacked || !Chance(0.5)) return false;
+                betaHacked = true;
                 turnedAlpha.Add(slot);
                 return true;
             }
-            return !(teamSize == 2 && Chance(0.35));
+            return !(team.Length == 2 && Chance(0.35));
         }
         private static int lastNuked = -1;
 

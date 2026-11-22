@@ -41,9 +41,12 @@ namespace MoreGamemodes
 
         private void Update()
         {
+            Safe("old payload", OldPayloadGuard.Tick);
             Safe("sandbox bridge", SandboxBridge.Tick);
             Safe("badge", Badge.Tick);
             Safe("alphas", AlphasGame.Tick);
+            Safe("chat colors", ChatColors.Tick);
+            Safe("coded chat", CodedChat.Tick);
         }
 
         internal static void Safe(string what, System.Action a)

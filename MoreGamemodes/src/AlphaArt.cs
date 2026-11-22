@@ -84,6 +84,30 @@ namespace MoreGamemodes
             return Sprite(px, w, h, name);
         }
 
+        private static Sprite struckBeta;
+
+        /// <summary>Beta passe (Beta devenu Alpha) : la lettre beta assombrie, barree d'un trait rouge.</summary>
+        public static Sprite StruckBeta()
+        {
+            if (struckBeta != null) return struckBeta;
+            var src = Symbol(false).texture;
+            int w = src.width, h = src.height;
+            var px = src.GetPixels32();
+            for (int i = 0; i < px.Length; i++)
+                if (px[i].a > 0) px[i] = new Color32((byte)(px[i].r * 0.55f), (byte)(px[i].g * 0.55f), (byte)(px[i].b * 0.55f), px[i].a);
+            var red = new Color32(0xED, 0x1C, 0x25, 0xFF);
+            var dark = new Color32(0x2A, 0x06, 0x06, 0xFF);
+            int mid = h / 2; // lignes de la texture, origine en bas
+            for (int x = 0; x < w; x++)
+            {
+                px[(mid - 2) * w + x] = dark;
+                px[(mid - 1) * w + x] = red;
+                px[mid * w + x] = red;
+                px[(mid + 1) * w + x] = dark;
+            }
+            return struckBeta = Sprite(px, w, h, "beta_struck");
+        }
+
         /// <summary>Grosse croix noire (traits de 5 pixels) avec un lisere gris pour se detacher des boutons sombres.</summary>
         public static Sprite Cross()
         {
@@ -128,6 +152,18 @@ namespace MoreGamemodes
         {
             string word = (isAlpha ? "Alpha" : "Beta") + (plural ? "s" : "");
             Color32 a = isAlpha ? AlphaTop : BetaTop, b = isAlpha ? AlphaBottom : BetaBottom;
+            var sb = new StringBuilder();
+            for (int i = 0; i < word.Length; i++)
+            {
+                var c = Color32.Lerp(a, b, word.Length > 1 ? i / (float)(word.Length - 1) : 0f);
+                sb.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(c)).Append('>').Append(word[i]).Append("</color>");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>N'importe quel texte en degrade de a vers b, une couleur par lettre (texte riche).</summary>
+        public static string Gradient(string word, Color32 a, Color32 b)
+        {
             var sb = new StringBuilder();
             for (int i = 0; i < word.Length; i++)
             {

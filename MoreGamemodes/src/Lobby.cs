@@ -53,6 +53,61 @@ namespace MoreGamemodes
             },
         };
 
+        /// <summary>Le jeu complete un lobby custom avec des bots jusqu'a 5 joueurs.</summary>
+        public const int BotFill = 5;
+
+        /// <summary>Nombre de joueurs de la partie : ceux du lobby, completes par des bots jusqu'a 5.</summary>
+        private static int Effective(int humans) => Mathf.Max(humans, BotFill);
+
+        /// <summary>Vrais joueurs du dernier lobby (les bots ajoutes au lancement n'ont pas de mod).</summary>
+        public static int HumanCount => lastPlayerCount;
+
+        /// <summary>Le dernier lobby etait public.</summary>
+        public static bool LastPublic => lastPublic;
+        private static bool lastPublic;
+
+        /// <summary>
+        /// Lobby public de moins de 5 joueurs : le jeu le completera avec des bots, qui ne peuvent pas repondre aux
+        /// messages codes des modes. Nos modes y sont donc bloques.
+        /// </summary>
+        private static bool BotsInPublic(LobbyInfoPacket cfg) =>
+            cfg?.GameOptions != null && cfg.GameOptions.Visibility == Visibility.Public && PlayerCount(cfg) < BotFill;
+
+        private const string NoBotsText = "Not available in a public lobby with fewer than 5 players: the game fills it with bots, "
+            + "and bots can't answer the mod's coded messages.";
+
+        // Couleur de chaque mode dans la liste GAME MODE (et dans l'encart GAME MODE de Quality Of Life)
+        private static string ColoredLabel(int index, string label)
+        {
+            switch (index)
+            {
+                case 1: return "<color=#FF7A7A>" + label + "</color>";
+                case 2: return "<color=#FFD84A>" + label + "</color>";
+                default:
+                    if (label == "Payload") return "<color=#C9A0FF>" + label + "</color>";
+                    if (label == "Alphas") return AlphaArt.Gradient(label, AlphaArt.AlphaTop, AlphaArt.AlphaBottom);
+                    return label;
+            }
+        }
+
+        // Regles en bref, dans l'infobulle de chaque mode de la liste
+        private static string Rules(int index, string label)
+        {
+            switch (index)
+            {
+                case 0: return "DEFAULT: agents win by securing 3 nodes, hackers by hacking 3. Hackers know each other.";
+                case 1: return "BLIND HACKER: like DEFAULT, but the hackers don't know each other.";
+                case 2: return "MAINFRAME: the Admin (agent) knows the hackers. If the agents win, the Nuker (hacker) can nuke the Admin to steal the win. "
+                    + "From 7 players, the Scriptie (hacker) is unknown to the other hackers.";
+            }
+            if (label == "Payload") return "PAYLOAD: MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie without knowing which is which. "
+                + "7 or 8 players, everyone needs the More Gamemodes mod.";
+            if (label == "Alphas") return "ALPHAS: DEFAULT where everyone is Alpha or Beta. Alpha hackers always hack. Beta hackers secure, and may hack only "
+                + "without an Alpha teammate on the node (any node of 3+, or a 2-player node once 2 are secured), turning Alpha. "
+                + "5 to 7 players (bots fill up to 5), everyone needs the More Gamemodes mod.";
+            return label;
+        }
+
         private static string Warning(int n, int min, int max) =>
             n >= min && n <= max ? "" : $"\n<color=#ED1C25>Needs {min} to {max} players (now {n}).</color>";
 
@@ -65,6 +120,8 @@ namespace MoreGamemodes
         private static int lastPlayerCount;
         private static Dropdown modeDropdown;
         private static CustomGameScreen screenRef;
+        /// <summary>Ecran du lobby custom (pour colorer son chat).</summary>
+        internal static CustomGameScreen Screen => screenRef;
 
         private static Def Find(Mode m) => Defs.FirstOrDefault(d => d.Mode == m);
         private static Def FindLabel(string label) => Defs.FirstOrDefault(d => d.Label == label);
@@ -85,7 +142,12 @@ namespace MoreGamemodes
             var desc = T(screen).Field("txtGameModeDescription").GetValue<Text>();
             if (desc == null) return;
             desc.supportRichText = true;
-            desc.text = def.Description(PlayerCount(Config(screen)));
+            var cfg = Config(screen);
+            int humans = PlayerCount(cfg);
+            string text = def.Description(Effective(humans));
+            if (BotsInPublic(cfg)) text += "\n<color=#ED1C25>" + NoBotsText + "</color>";
+            else if (humans < BotFill) text += $"\n<color=#8C8C8C>{humans} player{(humans > 1 ? "s" : "")} + bots up to {BotFill} (bots don't follow the mode).</color>";
+            desc.text = text;
         }
 
         public static void OnEnable(CustomGameScreen screen)
@@ -164,6 +226,7 @@ namespace MoreGamemodes
             def = Find(Current);
 
             int players = PlayerCount(cfg);
+            lastPublic = cfg.GameOptions != null && cfg.GameOptions.Visibility == Visibility.Public;
             if (def != null && cfg.Host && players > lastPlayerCount) SendLobby(def.OnText); // pour ceux qui viennent d'arriver
             lastPlayerCount = players;
 
@@ -196,32 +259,58 @@ namespace MoreGamemodes
         }
 
         /// <summary>
-        /// Liste GAME MODE ouverte : nos modes sont grises (non cliquables, avec une infobulle) quand le nombre de
-        /// joueurs du lobby ne leur convient pas. Les modes du jeu ne sont pas touches.
+        /// Liste GAME MODE ouverte : chaque mode dans sa couleur, avec ses regles en infobulle. Nos modes sont grises
+        /// (non cliquables) quand le nombre de joueurs ne leur convient pas ; le jeu complete avec des bots jusqu'a 5.
         /// </summary>
         public static void OnDropdownShown(Dropdown drp)
         {
             if (drp == null || drp != modeDropdown || screenRef == null) return;
-            int players = PlayerCount(Config(screenRef));
+            var cfg = Config(screenRef);
+            int humans = PlayerCount(cfg);
+            int players = Effective(humans);
+            bool noBots = BotsInPublic(cfg);
             var items = Traverse.Create(drp).Field("m_Items").GetValue() as IList;
             if (items == null) return;
             for (int i = 0; i < items.Count && i < drp.options.Count; i++)
             {
-                var def = FindLabel(drp.options[i].text);
-                if (def == null) continue;
+                string label = drp.options[i].text;
+                var def = FindLabel(label);
                 var it = Traverse.Create(items[i]);
                 var toggle = it.Property("toggle").GetValue<Toggle>();
                 var text = it.Property("text").GetValue<Text>();
-                bool ok = players >= def.Min && players <= def.Max;
+                bool fits = def == null || (players >= def.Min && players <= def.Max);
+                bool ok = def == null || (fits && !noBots);
                 if (toggle != null) toggle.interactable = ok;
-                if (text != null && !ok) text.color = new Color(0.42f, 0.42f, 0.42f, 1f);
-                var target = toggle != null && toggle.targetGraphic != null ? toggle.targetGraphic.gameObject : null;
-                if (target != null && !ok)
+                string range = def == null ? "" : def.Min == def.Max ? $"{def.Min}" : $"{def.Min}-{def.Max}";
+                string need = range + " players";
+                if (text != null)
                 {
-                    var tt = target.GetComponent<TooltipTrigger>() ?? target.AddComponent<TooltipTrigger>();
-                    tt.tooltipString = $"{def.Label} needs {def.Min} to {def.Max} players (there are {players}).";
+                    text.supportRichText = true;
+                    // mode indisponible : grise, avec le nombre de joueurs qu'il faut, ex. "Payload (7-8)"
+                    text.text = ok ? ColoredLabel(i, label) : label + (fits ? " (no bots)" : " (" + range + ")");
+                    if (!ok) text.color = new Color(0.42f, 0.42f, 0.42f, 1f);
+                    text.raycastTarget = false; // l'infobulle est sur toute la ligne, le texte ne doit pas capter la souris
+                }
+                // sur la ligne entiere (le fond et le texte en sont des enfants)
+                var target = toggle != null ? toggle.gameObject : null;
+                if (target != null)
+                {
+                    var tip = target.GetComponent<HoverTip>() ?? target.AddComponent<HoverTip>();
+                    tip.Text = Rules(i, label) + (ok ? "" : !fits
+                        ? $"\nNot available: needs {need}. There {(humans == 1 ? "is" : "are")} {humans} in the lobby" + (humans < BotFill ? $" (bots only fill up to {BotFill})." : ".")
+                        : "\n" + NoBotsText);
                 }
             }
+        }
+
+        /// <summary>Le mode choisi, affiche en haut de la liste, prend aussi sa couleur.</summary>
+        public static void OnCaptionRefreshed(Dropdown drp)
+        {
+            if (drp == null || drp != modeDropdown || drp.captionText == null) return;
+            int v = drp.value;
+            if (v < 0 || v >= drp.options.Count) return;
+            drp.captionText.supportRichText = true;
+            drp.captionText.text = ColoredLabel(v, drp.options[v].text);
         }
 
         private static void SendLobby(string text)
@@ -259,6 +348,12 @@ namespace MoreGamemodes
     internal static class Patch_LobbyMessage
     {
         private static void Prefix(LobbyMessagePacket packet) => Plugin.Safe("lobby message", () => Lobby.OnLobbyMessage(packet));
+    }
+
+    [HarmonyPatch(typeof(Dropdown), nameof(Dropdown.RefreshShownValue))]
+    internal static class Patch_ModeDropdownCaption
+    {
+        private static void Postfix(Dropdown __instance) => Plugin.Safe("lobby mode caption", () => Lobby.OnCaptionRefreshed(__instance));
     }
 
     [HarmonyPatch(typeof(Dropdown), nameof(Dropdown.Show))]

@@ -380,9 +380,36 @@ namespace QualityOfLife
                 Store.MarkDirty();
             });
             panel.gameObject.SetActive(false);
+            Plugin.Instance.StartCoroutine(PrewarmNotes());
 
             group.Buttons = group.Buttons.Concat(new[] { notesTab }).ToArray();
             group.Contents = group.Contents.Concat(new[] { cg }).ToArray();
+        }
+
+        /// <summary>
+        /// Le premier affichage de l'onglet NOTES coute une image d'environ 100 ms (texte et champ de saisie prepares
+        /// au premier rendu). On l'affiche une fois, invisible, peu apres le debut de la partie, pour que le vrai
+        /// premier clic soit fluide.
+        /// </summary>
+        private static System.Collections.IEnumerator PrewarmNotes()
+        {
+            yield return new WaitForSeconds(1.5f);
+            if (notesPanel == null || notesPanelGroup == null || notesPanel.activeSelf) yield break;
+            float alpha = notesPanelGroup.alpha;
+            bool raycasts = notesPanelGroup.blocksRaycasts, interactable = notesPanelGroup.interactable;
+            notesPanelGroup.alpha = 0f;
+            notesPanelGroup.blocksRaycasts = false;
+            notesPanelGroup.interactable = false;
+            notesPanel.SetActive(true);
+            yield return null;
+            yield return null;
+            if (notesPanel == null || notesPanelGroup == null) yield break;
+            // si le joueur a ouvert l'onglet entre-temps, on ne touche a rien
+            if (notesTab != null && notesTab.Toggled) yield break;
+            notesPanel.SetActive(false);
+            notesPanelGroup.alpha = alpha;
+            notesPanelGroup.blocksRaycasts = raycasts;
+            notesPanelGroup.interactable = interactable;
         }
 
         private static void FocusNotes()

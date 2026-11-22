@@ -149,7 +149,7 @@ namespace MoreGamemodes
         public static void System(string text)
         {
             var pm = PlayManager.Instance;
-            if (pm != null && pm.ui != null && pm.ui.ChatControl != null) pm.ui.ChatControl.SystemMessage(text);
+            if (pm != null && pm.ui != null && pm.ui.ChatControl != null) pm.ui.ChatControl.SystemMessage(ChatColors.TagModes(text));
         }
     }
 }

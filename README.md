@@ -46,7 +46,7 @@ Download **MindnightMods-macOS.zip** or **MindnightMods-Linux.zip** from the [Re
 Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (numbers, hammer, flags, node pips, timestamps, text size, timer) and the login fix can be changed there, all on one screen.
 
 **Players**
-- **Player numbers**: `1 - Name`, counted from the first proposer, counter-clockwise.
+- **Player numbers**: `1. Name`, counted from the first proposer, counter-clockwise.
 - **Right-click a player** to open their card (drag it anywhere, it remembers its place for each player; click elsewhere to close): notes, suspicion tags (sure agent, trust, like, unsure, suspect, hacker; click a tag again to remove it), an Alpha / Beta guess in Alphas games, and the nodes they went on (green = secured, red = hacked).
 - **Hammer icon** (under the vote square) on the player who makes the last proposal of the node if nobody passes.
 - **Country flags** read from each player's public Steam profile, in lobbies, in custom games and in the leaderboard (for the players the mod has already met: global chat, lobbies, games, friends). When the names are anonymous (quick play, animal names...) no flag is shown, so nobody is identified. With shuffled nicknames, the flag follows the nickname you see, not the person behind it.
@@ -81,7 +81,7 @@ New game modes for custom lobbies. The game server doesn't know them: it plays a
 
 **DEFAULT where every player is secretly Alpha or Beta.**
 
-- Alpha hackers must hack, Beta hackers must secure. Exception: once 2 nodes are already secured, a Beta hacker may hack, which turns them Alpha for the rest of the game.
+- Alpha hackers must hack, Beta hackers secure. A Beta hacker always secures when an Alpha teammate is on the node; otherwise they may hack a node of 3 or more players, or a 2-player node once 2 nodes are already secured. Hacking turns them Alpha for the rest of the game.
 - Hackers know each other's alignment; nobody else sees anyone's alignment before the end.
 - The mod blocks the forbidden HACK or SECURE button with a black cross.
 - When the game starts, player 1's mod hands out the alignments in a short coded `[ALPHAS] ...` message, every other mod answers, and the chat says when the mode is ready (or whose mod didn't answer). Anyone can type `!alphas` (or `/alphas`) to try again; once it worked, the command does nothing.

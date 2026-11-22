@@ -53,6 +53,7 @@ namespace QualityOfLife
         public static ConfigEntry<float> ChatHeight;
         public static ConfigEntry<bool> GameTimer;
         public static ConfigEntry<bool> GameModeBadge;
+        public static ConfigEntry<bool> DetailedVotes;
         public static ConfigEntry<bool> ModPauseMenu;
         public static ConfigEntry<bool> HammerIcon;
         public static ConfigEntry<bool> CountryFlags;
@@ -65,7 +66,7 @@ namespace QualityOfLife
 
         public static void Bind(ConfigFile cfg)
         {
-            PlayerNumbers = Add(cfg, CatPlayers, "Players", "Numbers", true, "PLAYER NUMBERS", "\"1 - Name\", counted from the first proposer, counter-clockwise");
+            PlayerNumbers = Add(cfg, CatPlayers, "Players", "Numbers", true, "PLAYER NUMBERS", "\"1. Name\", counted from the first proposer, counter-clockwise");
             HammerIcon = Add(cfg, CatPlayers, "Players", "Hammer", true, "HAMMER ICON", "Hammer on the player who makes the last proposal of the node if nobody passes");
             CountryFlags = Add(cfg, CatPlayers, "Players", "CountryFlags", true, "COUNTRY FLAGS", "Flag from each player's public Steam profile, in lobbies and in custom games (hidden when names are anonymous)");
             NodePips = Add(cfg, CatPlayers, "Nodes", "TeamPips", true, "NODE TEAM PIPS", "Colored pips next to each finished node showing who was on it");
@@ -75,7 +76,8 @@ namespace QualityOfLife
             ChatTextSize = AddSlider(cfg, CatChat, "Chat", "TextSize", 100, 80, 200, 5, "%", "CHAT TEXT SIZE", "Size of the chat messages");
 
             GameTimer = Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration");
-            GameModeBadge = Add(cfg, CatGame, "Game", "ModeBadge", true, "GAME MODE", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD)");
+            GameModeBadge = Add(cfg, CatGame, "Game", "ModeBadge", true, "GAME MODE", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD, ALPHAS)");
+            DetailedVotes = Add(cfg, CatGame, "Game", "DetailedVoteHistory", true, "DETAILED VOTE HISTORY", "VOTE HISTORY tab: every proposal of every node (who proposed, the team, the votes), not only the team that went. Off: the game's table.");
 
             AuthFix = Add(cfg, CatMisc, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.");
 

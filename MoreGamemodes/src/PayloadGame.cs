@@ -61,6 +61,9 @@ namespace MoreGamemodes
 
         private static bool EnoughPlayers(PlayManager pm) => pm.GuysList.Count >= MinPlayers;
 
+        /// <summary>Distribution reussie : le Payload a confirme qu'il connait l'Admin et le Scriptie.</summary>
+        public static bool Ready => active && ackSlot >= 0 && ackOk && PlayManager.Instance != null;
+
         /// <summary>Siege du Payload annonce par l'Admin (-1 tant qu'il n'a pas parle).</summary>
         public static int PayloadSlot => payloadSlot;
 
@@ -248,8 +251,8 @@ namespace MoreGamemodes
             var pm = PlayManager.Instance;
             if (!active || pm == null || pm.ui?.ChatControl == null) return;
             var payload = Guy(pm, payloadSlot);
-            if (payload == null) pm.ui.ChatControl.SystemMessage("[PAYLOAD] There was no Payload this game.");
-            else pm.ui.ChatControl.SystemMessage($"[PAYLOAD] {PlayerColors.GuyName(payload)} was the Payload (Admin: {Name(pm, adminSlot)}, Scriptie: {Name(pm, scriptieSlot)}).");
+            if (payload == null) ChatOut.System("[PAYLOAD] There was no <color=#1DA61D>Payload</color> this game.");
+            else ChatOut.System($"[PAYLOAD] {PlayerColors.GuyName(payload)} was the <color=#1DA61D>Payload</color> (Admin: {Name(pm, adminSlot)}, Scriptie: {Name(pm, scriptieSlot)}).");
         }
 
         public static void OnExit()
@@ -373,10 +376,14 @@ namespace MoreGamemodes
     [HarmonyPatch(typeof(PlayManager), "OnChatReceived")]
     internal static class Patch_Chat
     {
-        private static void Prefix(ReceiveChatPacket chatPacket)
+        /// <summary>Les mods lisent le message ; un message code arrive apres l'initialisation du mode n'est pas affiche.</summary>
+        private static bool Prefix(ReceiveChatPacket chatPacket)
         {
             Plugin.Safe("payload chat", () => PayloadGame.OnChat(chatPacket));
             Plugin.Safe("alphas chat", () => AlphasGame.OnChat(chatPacket));
+            bool hide = false;
+            Plugin.Safe("coded chat", () => hide = CodedChat.ShouldHide(chatPacket?.Message));
+            return !hide;
         }
     }
 

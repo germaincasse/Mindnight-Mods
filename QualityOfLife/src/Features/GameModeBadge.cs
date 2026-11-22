@@ -39,12 +39,14 @@ namespace QualityOfLife
             text.rectTransform.Place(new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 10f), new Vector2(190f, 36f));
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             nextCheck = 0f;
+            shownMode = null;
         }
 
         public static void Detach()
         {
             root = null;
             text = null;
+            shownMode = null;
         }
 
         public static void Tick()
@@ -60,10 +62,30 @@ namespace QualityOfLife
             if (!Mathf.Approximately(root.anchoredPosition.x, x)) root.anchoredPosition = new Vector2(x, 0f);
 
             string mode = ModeName(Game.PM);
-            if (text.text != mode)
+            if (mode != shownMode)
             {
-                text.text = mode;
+                shownMode = mode;
+                text.supportRichText = true;
+                text.text = Colored(mode);
                 UIKit.Tooltip(root.gameObject, Rules(mode));
+            }
+        }
+
+        private static string shownMode;
+
+        /// <summary>
+        /// Une couleur par mode : DEFAULT en blanc, BLIND HACKERS en rouge clair, MAINFRAME en jaune, PAYLOAD en violet
+        /// clair, ALPHAS avec le degrade du mot Alpha (or vers orange).
+        /// </summary>
+        private static string Colored(string mode)
+        {
+            switch (mode)
+            {
+                case "BLIND HACKERS": return "<color=#FF7A7A>" + mode + "</color>";
+                case "MAINFRAME": return "<color=#FFD84A>" + mode + "</color>";
+                case "PAYLOAD": return "<color=#C9A0FF>" + mode + "</color>";
+                case "ALPHAS": return AlignArt.Gradient(mode, AlignArt.AlphaTop, AlignArt.AlphaBottom);
+                default: return mode;
             }
         }
 
@@ -91,7 +113,7 @@ namespace QualityOfLife
                     int n = Game.PM != null ? Game.PM.GuysList.Count : 0;
                     return "ALPHAS\nDEFAULT where every player is Alpha or Beta.\n" + basics + " Hackers know each other and each other's alignment.\n" +
                            "ALPHA hackers must hack every node they are on.\n" +
-                           "BETA hackers must secure. Once 2 nodes are secured, a Beta may hack, and becomes Alpha for the rest of the game.\n" +
+                           "BETA hackers secure. A Beta may hack only when no Alpha teammate is on the node: on a node of 3 or more players, or on a 2-player node once 2 nodes are secured. Hacking turns them Alpha for the rest of the game.\n" +
                            "Alignments are revealed at the end." + (n >= 5 && n <= 8 ? "\n" + n + " players: " + Composition(n) + "." : "");
                 default:
                     return "Game mode of this game.";
