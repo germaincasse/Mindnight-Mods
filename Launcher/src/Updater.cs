@@ -7,7 +7,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
-namespace MindnightLauncher
+namespace MindnightModsLauncher
 {
     internal class ModEntry
     {
@@ -100,7 +100,7 @@ namespace MindnightLauncher
         private static WebClient Client()
         {
             var wc = new WebClient();
-            wc.Headers[HttpRequestHeader.UserAgent] = "MindnightLauncher/" + Info.VersionText;
+            wc.Headers[HttpRequestHeader.UserAgent] = "MindnightModsLauncher/" + Info.VersionText;
             return wc;
         }
 
@@ -125,7 +125,7 @@ namespace MindnightLauncher
         {
             string tmp = dest + ".download";
             var req = WebRequest.Create(url);
-            if (req is HttpWebRequest http) http.UserAgent = "MindnightLauncher/" + Info.VersionText;
+            if (req is HttpWebRequest http) http.UserAgent = "MindnightModsLauncher/" + Info.VersionText;
             req.Timeout = 30000;
             using (var resp = req.GetResponse())
             using (var input = resp.GetResponseStream())
@@ -193,7 +193,7 @@ namespace MindnightLauncher
 
         public static void InstallBepInEx(string gameDir, Manifest m, Progress progress)
         {
-            string zip = Path.Combine(Path.GetTempPath(), "MindnightLauncher_BepInEx.zip");
+            string zip = Path.Combine(Path.GetTempPath(), "MindnightModsLauncher_BepInEx.zip");
             Download(m.BepInExUrl, zip, m.BepInExSha256, "Installing BepInEx " + m.BepInExVersion, progress);
             using (var archive = ZipFile.OpenRead(zip))
             {

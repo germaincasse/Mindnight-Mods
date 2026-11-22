@@ -48,7 +48,11 @@ namespace QualityOfLife
     [HarmonyPatch(typeof(PlayManager), "OnGameEnd")]
     internal static class Patch_GameEnd
     {
-        private static void Postfix(GameEndPacket gameEnd) => Features.Safe("game end", () => Game.OnGameEnd(gameEnd));
+        private static void Postfix(GameEndPacket gameEnd)
+        {
+            Features.Safe("game end", () => Game.OnGameEnd(gameEnd));
+            Features.Safe("flags end", () => CountryFlags.OnGameEnd(gameEnd));
+        }
     }
 
     [HarmonyPatch(typeof(PlayManager), "OnDestroy")]

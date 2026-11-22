@@ -1,0 +1,250 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
+using HarmonyLib;
+using Mindnight;
+using Mindnight.Packets.Clientbound;
+using Steamworks;
+using UnityEngine;
+using UnityEngine.Networking;
+using UnityEngine.UI;
+
+namespace QualityOfLife
+{
+    /// <summary>
+    /// Drapeau du pays de chaque joueur, lu sur son profil Steam public (le petit drapeau a cote de sa localisation).
+    /// Lobby : a gauche de l'avatar et du pseudo. En partie : a droite du nom. Les SteamID viennent du lobby
+    /// (associes aux pseudos), de Steam pour soi-meme, et de la fin de partie pour les parties rapides.
+    /// </summary>
+    internal static class CountryFlags
+    {
+        private const float CacheDays = 14f;
+
+        private static Texture2D atlas;
+        private static readonly Dictionary<string, Rect> cells = new Dictionary<string, Rect>();
+        private static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
+
+        private class Entry { public string Country; public long Ticks; }
+        private static Dictionary<string, Entry> cache;
+        private static readonly Queue<string> queue = new Queue<string>();
+        private static readonly HashSet<string> queued = new HashSet<string>();
+        private static int inFlight;
+
+        private static readonly Dictionary<string, string> steamIdByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<int, string> steamIdBySlot = new Dictionary<int, string>();
+        private static readonly Dictionary<int, Image> gameFlags = new Dictionary<int, Image>();
+        private static readonly List<KeyValuePair<Image, string>> lobbyFlags = new List<KeyValuePair<Image, string>>();
+
+        private static readonly AccessTools.FieldRef<LobbyUserPanel, Image> AvatarRef = AccessTools.FieldRefAccess<LobbyUserPanel, Image>("imgAvatar");
+
+        private static string CachePath => Path.Combine(Plugin.DataDir, "countries.json");
+
+        // ------------------------------------------------------------------ drapeaux (planche embarquee)
+
+        public static Sprite Flag(string cc)
+        {
+            if (string.IsNullOrEmpty(cc)) return null;
+            if (sprites.TryGetValue(cc, out var s) && s != null) return s;
+            if (atlas == null) LoadAtlas();
+            if (!cells.TryGetValue(cc, out var r)) return null;
+            s = Sprite.Create(atlas, r, new Vector2(0.5f, 0.5f), 100f);
+            s.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            sprites[cc] = s;
+            return s;
+        }
+
+        private static void LoadAtlas()
+        {
+            var asm = System.Reflection.Assembly.GetExecutingAssembly();
+            using (var png = asm.GetManifestResourceStream("flags.png"))
+            using (var txt = asm.GetManifestResourceStream("flags.txt"))
+            {
+                if (png == null || txt == null) return;
+                var data = new byte[png.Length];
+                png.Read(data, 0, data.Length);
+                atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.DontUnloadUnusedAsset };
+                ImageConversion.LoadImage(atlas, data);
+                atlas.filterMode = FilterMode.Point;
+                string[] codes = new StreamReader(txt).ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                const int w = 24, h = 18, cols = 16;
+                for (int i = 0; i < codes.Length; i++)
+                {
+                    int x = (i % cols) * w;
+                    int yTop = (i / cols) * h;
+                    cells[codes[i].Trim()] = new Rect(x, atlas.height - yTop - h, w, h); // la texture a son origine en bas
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ pays des joueurs (profil Steam)
+
+        private static void LoadCache()
+        {
+            cache = new Dictionary<string, Entry>();
+            try
+            {
+                if (!File.Exists(CachePath)) return;
+                if (!(MiniJson.Read(File.ReadAllText(CachePath)) is Dictionary<string, object> o)) return;
+                foreach (var kv in o)
+                    if (kv.Value is Dictionary<string, object> e)
+                        cache[kv.Key] = new Entry { Country = MiniJson.Str(e, "cc"), Ticks = MiniJson.Long(e, "t") };
+            }
+            catch { }
+        }
+
+        private static void SaveCache()
+        {
+            try
+            {
+                var o = new Dictionary<string, object>();
+                foreach (var kv in cache) o[kv.Key] = new Dictionary<string, object> { ["cc"] = kv.Value.Country, ["t"] = kv.Value.Ticks };
+                File.WriteAllText(CachePath, MiniJson.Write(o));
+            }
+            catch { }
+        }
+
+        /// <summary>Code pays ("fr") si connu, "" si le profil n'en indique pas, null si pas encore lu (la lecture est lancee).</summary>
+        public static string CountryOf(string steamId)
+        {
+            if (string.IsNullOrEmpty(steamId) || !Settings.CountryFlags.Value) return null;
+            if (cache == null) LoadCache();
+            if (cache.TryGetValue(steamId, out var e) && (DateTime.UtcNow - new DateTime(e.Ticks, DateTimeKind.Utc)).TotalDays < CacheDays)
+                return e.Country;
+            if (queued.Add(steamId)) queue.Enqueue(steamId);
+            return null;
+        }
+
+        public static void Tick()
+        {
+            while (inFlight < 2 && queue.Count > 0 && Plugin.Instance != null)
+            {
+                inFlight++;
+                Plugin.Instance.StartCoroutine(Fetch(queue.Dequeue()));
+            }
+        }
+
+        private static IEnumerator Fetch(string steamId)
+        {
+            string cc = null;
+            using (var req = UnityWebRequest.Get("https://steamcommunity.com/profiles/" + steamId))
+            {
+                req.timeout = 12;
+                yield return req.SendWebRequest();
+                if (!req.isNetworkError && !req.isHttpError)
+                {
+                    var m = Regex.Match(req.downloadHandler.text ?? "", @"countryflags/([a-z]{2})\.gif");
+                    cc = m.Success ? m.Groups[1].Value : "";
+                }
+            }
+            inFlight--;
+            queued.Remove(steamId);
+            if (cc == null) yield break; // erreur reseau : on reessaiera plus tard
+            cache[steamId] = new Entry { Country = cc, Ticks = DateTime.UtcNow.Ticks };
+            SaveCache();
+            Features.Safe("flags refresh", Refresh);
+        }
+
+        // ------------------------------------------------------------------ lobby
+
+        public static void OnLobbyPanel(LobbyUserPanel panel, LobbyPlayer player)
+        {
+            if (panel == null || player == null) return;
+            if (!string.IsNullOrEmpty(player.Nickname) && !string.IsNullOrEmpty(player.SteamId))
+                steamIdByName[player.Nickname] = player.SteamId;
+
+            var avatar = AvatarRef(panel);
+            if (avatar == null) return;
+            var row = avatar.transform.parent;
+            var slot = row.Find("QolFlag");
+            Image img;
+            if (slot == null)
+            {
+                // Case de largeur fixe dans la rangee (avant l'avatar), drapeau centre dedans
+                var wrap = UIKit.Rect("QolFlag", row);
+                wrap.SetSiblingIndex(avatar.transform.GetSiblingIndex());
+                var le = wrap.gameObject.AddComponent<LayoutElement>();
+                le.preferredWidth = 34;
+                le.minWidth = 34;
+                img = UIKit.Image(wrap, "Flag", null, Color.white);
+                img.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30f, 22f));
+            }
+            else img = slot.GetComponentInChildren<Image>(true);
+
+            lobbyFlags.RemoveAll(kv => kv.Key == null || kv.Key == img);
+            lobbyFlags.Add(new KeyValuePair<Image, string>(img, player.SteamId));
+            Apply(img, player.SteamId);
+        }
+
+        // ------------------------------------------------------------------ partie
+
+        public static void AttachGame(PlayManager pm)
+        {
+            gameFlags.Clear();
+            steamIdBySlot.Clear();
+            foreach (var g in pm.GuysList)
+            {
+                if (g.IsLocal)
+                {
+                    try { steamIdBySlot[g.Slot] = SteamUser.GetSteamID().m_SteamID.ToString(); } catch { }
+                }
+                else if (steamIdByName.TryGetValue(g.Username, out var id)) steamIdBySlot[g.Slot] = id;
+
+                if (g.txtUsername == null) continue;
+                var img = UIKit.Image(g.txtUsername.transform, "QolFlag", null, Color.white);
+                img.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(24f, 18f));
+                img.gameObject.SetActive(false);
+                gameFlags[g.Slot] = img;
+            }
+            Refresh();
+        }
+
+        public static void Detach() => gameFlags.Clear();
+
+        /// <summary>Fin de partie : le jeu donne enfin les SteamID de tout le monde (utile en partie rapide).</summary>
+        public static void OnGameEnd(GameEndPacket packet)
+        {
+            if (packet?.PlayerIdentities == null) return;
+            foreach (var id in packet.PlayerIdentities)
+                if (!string.IsNullOrEmpty(id.Steamid)) steamIdBySlot[id.Slot] = id.Steamid;
+            Refresh();
+        }
+
+        public static void Refresh()
+        {
+            lobbyFlags.RemoveAll(kv => kv.Key == null);
+            foreach (var kv in lobbyFlags) Apply(kv.Key, kv.Value);
+
+            if (!Game.Active) return;
+            foreach (var kv in gameFlags)
+            {
+                var img = kv.Value;
+                if (img == null) continue;
+                steamIdBySlot.TryGetValue(kv.Key, out var id);
+                Apply(img, id);
+                if (!img.gameObject.activeSelf) continue;
+                var guy = Game.PM.GuyArray[kv.Key];
+                if (guy == null) continue;
+                float w = Mathf.Min(guy.txtUsername.GetPreferredValues(guy.txtUsername.text).x, guy.txtUsername.rectTransform.rect.width);
+                img.rectTransform.anchoredPosition = new Vector2(w / 2f + 16f, 1f);
+            }
+        }
+
+        private static void Apply(Image img, string steamId)
+        {
+            var sprite = Flag(CountryOf(steamId));
+            bool show = Settings.CountryFlags.Value && sprite != null;
+            if (show) img.sprite = sprite;
+            var target = img.transform.parent != null && img.transform.parent.name == "QolFlag" ? img.transform.parent.gameObject : img.gameObject;
+            if (target.activeSelf != show) target.SetActive(show);
+        }
+    }
+
+    [HarmonyPatch(typeof(LobbyUserPanel), nameof(LobbyUserPanel.SetPlayer))]
+    internal static class Patch_LobbyUserPanel
+    {
+        private static void Postfix(LobbyUserPanel __instance, LobbyPlayer lobbyPlayer) =>
+            Features.Safe("lobby flag", () => CountryFlags.OnLobbyPanel(__instance, lobbyPlayer));
+    }
+}

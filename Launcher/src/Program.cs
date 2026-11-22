@@ -4,7 +4,7 @@ using System.Net;
 using System.Reflection;
 using System.Windows.Forms;
 
-namespace MindnightLauncher
+namespace MindnightModsLauncher
 {
     internal static class Info
     {
@@ -40,7 +40,13 @@ namespace MindnightLauncher
         {
             get
             {
-                string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MindnightLauncher");
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string d = Path.Combine(appData, "MindnightModsLauncher");
+                string legacy = Path.Combine(appData, "MindnightLauncher"); // ancien nom du launcher
+                if (!Directory.Exists(d) && Directory.Exists(legacy))
+                {
+                    try { Directory.Move(legacy, d); } catch { }
+                }
                 Directory.CreateDirectory(d);
                 return d;
             }

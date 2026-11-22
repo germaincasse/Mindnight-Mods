@@ -41,6 +41,7 @@ namespace QualityOfLife
         public static ConfigEntry<float> ChatHeight;
         public static ConfigEntry<bool> GameTimer;
         public static ConfigEntry<bool> HammerIcon;
+        public static ConfigEntry<bool> CountryFlags;
         public static ConfigEntry<bool> AuthFix;
         public static ConfigEntry<KeyCode> PanelKey;
         public static ConfigEntry<KeyCode> ScreenshotKey;
@@ -55,6 +56,7 @@ namespace QualityOfLife
             PlayerNotes = Add(cfg, CatPlayers, "Players", "Notes", true, "PLAYER NOTES", "Right-click a player to write notes about them");
             PlayerTags = Add(cfg, CatPlayers, "Players", "Tags", true, "SUSPICION TAGS", "Right-click a player to tag them (trust, unsure, suspect, hacker)");
             HammerIcon = Add(cfg, CatPlayers, "Players", "Hammer", true, "HAMMER ICON", "Hammer on the player who makes the last proposal of the node if nobody passes");
+            CountryFlags = Add(cfg, CatPlayers, "Players", "CountryFlags", true, "COUNTRY FLAGS", "Each player's flag from their public Steam profile, in custom lobbies and in game");
             NodePips = Add(cfg, CatPlayers, "Nodes", "TeamPips", true, "NODE TEAM PIPS", "Colored pips next to each finished node showing who was on it");
 
             GlobalNotes = Add(cfg, CatChat, "Chat", "NotesTab", true, "NOTES TAB", "A NOTES tab next to CHAT for your global notes");

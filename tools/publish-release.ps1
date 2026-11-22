@@ -15,10 +15,9 @@ $psi.UseShellExecute = $false
 $psi.RedirectStandardInput = $true
 $psi.RedirectStandardOutput = $true
 $proc = [System.Diagnostics.Process]::Start($psi)
-$proc.StandardInput.NewLine = "`n"
-$proc.StandardInput.WriteLine("protocol=https")
-$proc.StandardInput.WriteLine("host=github.com")
-$proc.StandardInput.WriteLine("")
+# Octets bruts : le StreamWriter de .NET ajouterait un BOM UTF-8 que git ne reconnait pas.
+$bytes = [System.Text.Encoding]::ASCII.GetBytes("protocol=https`nhost=github.com`n`n")
+$proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
 $proc.StandardInput.Close()
 $cred = $proc.StandardOutput.ReadToEnd() -split "`n"
 $proc.WaitForExit()
@@ -28,7 +27,7 @@ $headers = @{ Authorization = "token $token"; "User-Agent" = "mindnight-mods-rel
 
 $mod = $manifest.mods[0]
 if (-not $Notes) {
-    $Notes = "**Download [MindnightLauncher.exe](https://github.com/$repo/releases/latest/download/MindnightLauncher.exe)**, run it, click PLAY. It installs BepInEx and the mods, and keeps everything up to date.`n`n" +
+    $Notes = "**Download [MindnightModsLauncher.exe](https://github.com/$repo/releases/latest/download/MindnightModsLauncher.exe)**, run it, click PLAY. It installs BepInEx and the mods, and keeps everything up to date.`n`n" +
              "- Launcher $($manifest.launcher.version)`n- $($mod.name) $($mod.version) by $($mod.author)`n`n" +
              "Windows may warn you the first time (unsigned app): More info, then Run anyway."
 }

@@ -6,7 +6,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-namespace MindnightLauncher
+namespace MindnightModsLauncher
 {
     /// <summary>Police Munro embarquee (celle de MINDNIGHT) et petits dessins pixel art.</summary>
     internal static class Pixel

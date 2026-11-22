@@ -13,6 +13,7 @@ namespace QualityOfLife
         {
             Safe("players", () => PlayersFeature.Attach(pm));
             Safe("hammer", () => Hammer.Attach(pm));
+            Safe("flags", () => CountryFlags.AttachGame(pm));
             Safe("chat", () => ChatFeature.Attach(pm));
             Safe("chat resize", () => ChatResize.Attach(pm));
             Safe("nodes", NodePips.Refresh);
@@ -37,6 +38,7 @@ namespace QualityOfLife
                 ExportFeature.Detach();
                 PlayersFeature.Detach();
                 Hammer.Detach();
+                CountryFlags.Detach();
             });
         }
 
@@ -44,6 +46,7 @@ namespace QualityOfLife
         {
             Safe("refresh players", PlayersFeature.Refresh);
             Safe("refresh hammer", Hammer.Refresh);
+            Safe("refresh flags", CountryFlags.Refresh);
             Safe("refresh chat", ChatFeature.Refresh);
             Safe("refresh chat size", ChatResize.Refresh);
             Safe("refresh nodes", NodePips.Refresh);
@@ -59,6 +62,7 @@ namespace QualityOfLife
             Safe("sandbox", Sandbox.Tick, once: true);
             Safe("sandbox buttons", SandboxButtons.Tick, once: true);
             Safe("badge", ModBadge.Tick, once: true);
+            Safe("flags tick", CountryFlags.Tick, once: true);
         }
 
         public static void Safe(string what, Action a, bool once = false)

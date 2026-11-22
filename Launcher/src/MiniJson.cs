@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace MindnightLauncher
+namespace MindnightModsLauncher
 {
     /// <summary>
     /// JSON minimal (objets = Dictionary&lt;string, object&gt;, tableaux = List&lt;object&gt;).

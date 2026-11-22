@@ -6,7 +6,7 @@ Made by **Plimpton**. If you like it, you can [buy me a coffee!](https://ko-fi.c
 
 ## Download
 
-### [Download MindnightLauncher.exe](https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/MindnightLauncher.exe)
+### [Download MindnightModsLauncher.exe](https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/MindnightModsLauncher.exe)
 
 Windows 10/11, nothing else to install. All versions are on the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases).
 
@@ -14,7 +14,7 @@ Windows 10/11, nothing else to install. All versions are on the [Releases page](
 
 ## Install (players)
 
-1. Download **`MindnightLauncher.exe`** (link above) and put it wherever you like.
+1. Download **`MindnightModsLauncher.exe`** (link above) and put it wherever you like.
 2. Run it. It finds your MINDNIGHT install, sets up [BepInEx](https://github.com/BepInEx/BepInEx) (the mod loader) and downloads the mods.
 3. Click **PLAY**.
 
@@ -30,6 +30,7 @@ Press **F8** in game (or click the heart icon in the main menu) to open the sett
 - **Player numbers**: `1 - Name`, counted from the first proposer, counter-clockwise.
 - **Right-click a player** to open their card: notes, suspicion tags (trust, unsure, suspect, hacker) and the nodes they went on (green = secured, red = hacked).
 - **Hammer icon** on the player who makes the last proposal of the node if nobody passes.
+- **Country flags** read from each player's public Steam profile, in custom lobbies and in game (in quick play games the game only reveals Steam accounts at the end).
 - **Node team pips**: next to each finished node, colored pips show who was on the team.
 
 **Chat**
@@ -59,6 +60,7 @@ Build: `dotnet build QualityOfLife -c Release` (copies the DLL into the game's `
 
 - [BepInEx](https://github.com/BepInEx/BepInEx) and [HarmonyX](https://github.com/BepInEx/HarmonyX).
 - The launcher uses the **Munro** font by Ten by Twenty (Ed Merritt), under the SIL Open Font License 1.1 (see `Launcher/Resources/MUNRO-OFL.txt`).
+- Country flag images from [Flagpedia / flagcdn](https://flagpedia.net) (national flags are in the public domain).
 - The launcher background is read from your own MINDNIGHT install, nothing from the game is redistributed here.
 
 ## License

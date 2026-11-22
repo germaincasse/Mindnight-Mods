@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace MindnightLauncher
+namespace MindnightModsLauncher
 {
     /// <summary>Fenetre du launcher : entierement dessinee a la main (pixel art, police Munro, fond du jeu).</summary>
     internal class LauncherForm : Form
@@ -51,7 +51,7 @@ namespace MindnightLauncher
 
         public LauncherForm()
         {
-            Text = "MINDNIGHT Mod Launcher";
+            Text = "MINDNIGHT Mods Launcher";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Pixel.Bg;
@@ -214,7 +214,7 @@ namespace MindnightLauncher
             Pixel.DrawText(g, "MINDNIGHT", 84, Color.FromArgb(200, 237, 28, 37), 44, 34, false);
             Pixel.DrawText(g, "MINDNIGHT", 84, Color.FromArgb(200, 0, 190, 230), 52, 34, false);
             Pixel.DrawText(g, "MINDNIGHT", 84, Color.White, 48, 34, false);
-            Pixel.DrawText(g, "MOD LAUNCHER", 30, Pixel.TextGray, 52, 124);
+            Pixel.DrawText(g, "MODS LAUNCHER", 30, Pixel.TextGray, 52, 124);
             Pixel.DrawText(g, "community mods by Plimpton", 20, Pixel.TextDim, 52, 158);
 
             // Panneau des mods
