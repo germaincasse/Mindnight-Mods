@@ -1,6 +1,6 @@
 # Prepare les fichiers d'une release GitHub dans dist/ :
 #   MindnightModsLauncher-<version>.exe, QualityOfLife-<version>.dll, Payload-<version>.dll, manifest.json
-#   (versions + empreintes SHA-256), MindnightMods-macOS-<tag>.zip et MindnightMods-Linux-<tag>.zip.
+#   (versions + empreintes SHA-256), MindnightMods-Windows/macOS/Linux-<tag>.zip (a partager / installer).
 # Le launcher lit https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/manifest.json
 # puis telecharge les fichiers de la release indiquee par "tag".
 #
@@ -172,6 +172,14 @@ Add-ZipBytes $zip "README (macOS).txt" ([IO.File]::ReadAllBytes((Join-Path $root
 $zip.Dispose()
 Set-ZipMadeByUnix $macZip
 
+# Windows : le launcher et son mode d'emploi dans un zip (pratique a envoyer : Discord, mail... bloquent souvent les .exe)
+$winZip = Join-Path $dist "MindnightMods-Windows-$Tag.zip"
+$zip = [System.IO.Compression.ZipFile]::Open($winZip, [System.IO.Compression.ZipArchiveMode]::Create)
+$wf = "MINDNIGHT Mods"
+Add-ZipBytes $zip "$wf/$launcherFile" ([IO.File]::ReadAllBytes((Join-Path $dist $launcherFile))) 0x81ED
+Add-ZipBytes $zip "$wf/README.txt" ([Text.Encoding]::UTF8.GetBytes([IO.File]::ReadAllText((Join-Path $root "MacLinux/README-Windows.txt")).Replace("`r`n", "`n").Replace("`n", "`r`n"))) 0x81A4
+$zip.Dispose()
+
 # Linux / Steam Deck : un lanceur a double-cliquer (.sh) et un raccourci (.desktop)
 $linZip = Join-Path $dist "MindnightMods-Linux-$Tag.zip"
 $zip = [System.IO.Compression.ZipFile]::Open($linZip, [System.IO.Compression.ZipArchiveMode]::Create)
@@ -192,4 +200,4 @@ Write-Host ""
 Write-Host "Release $Tag ready in dist/ (launcher $launcherVersion, QualityOfLife $modVersion, Payload $payloadVersion):"
 Get-ChildItem $dist | ForEach-Object { "  {0,-28} {1,8} bytes" -f $_.Name, $_.Length }
 Write-Host ""
-Write-Host "Publish: create a GitHub release with tag '$Tag' and upload the 6 files of dist/."
+Write-Host "Publish: create a GitHub release with tag '$Tag' and upload the 7 files of dist/."

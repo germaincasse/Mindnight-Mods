@@ -8,7 +8,7 @@ Made by **Plimpton**. If you like it, you can [buy me a coffee!](https://ko-fi.c
 
 ### [Download the latest release](https://github.com/germaincasse/Mindnight-Mods/releases/latest)
 
-Windows: **MindnightModsLauncher-x.y.z.exe**. macOS: **MindnightMods-macOS-vX.zip**. Linux / Steam Deck: **MindnightMods-Linux-vX.zip**.
+Windows: **MindnightModsLauncher-x.y.z.exe** (or **MindnightMods-Windows-vX.zip**, the same launcher with a short guide). macOS: **MindnightMods-macOS-vX.zip**. Linux / Steam Deck: **MindnightMods-Linux-vX.zip**.
 
 Windows 10/11, nothing else to install. All versions are on the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases).
 
