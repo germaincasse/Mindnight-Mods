@@ -15,7 +15,8 @@ namespace MoreGamemodes
     /// <summary>
     /// Lobby custom : "Payload" et "Alphas" dans la liste GAME MODE. Le serveur ne connait que ses trois modes : on lui
     /// envoie le mode de base (MAINFRAME pour Payload, DEFAULT pour Alphas), et le mod de l'hote annonce le vrai mode
-    /// dans le chat du lobby pour que les mods des autres joueurs le sachent (leur liste l'affiche alors aussi).
+    /// dans le chat du lobby, par un message code que les mods lisent sans l'afficher (leur liste montre alors le mode).
+    /// Les anciennes annonces en clair ("[PAYLOAD] Game mode set to...", versions precedentes) sont encore comprises.
     /// L'annonce est refaite quand quelqu'un rejoint. Un mode est grise si le nombre de joueurs ne lui convient pas.
     /// </summary>
     internal static class Lobby
@@ -32,6 +33,9 @@ namespace MoreGamemodes
             public System.Func<int, string> Description;
         }
 
+        private enum LobbyKind : byte { Mode = 1 }
+        private static readonly Codec lobbyCodec = new Codec("[MG] ", "REDACTED", (byte)LobbyKind.Mode);
+
         private static readonly Def[] Defs =
         {
             new Def
@@ -47,7 +51,7 @@ namespace MoreGamemodes
                 Mode = Mode.Alphas, Label = "Alphas", Server = GameMode.Default, Min = AlphasGame.MinPlayers, Max = AlphasGame.MaxPlayers,
                 OnText = AlphasGame.Prefix + "Game mode set to Alphas: DEFAULT + Alpha / Beta alignments. Every player needs the More Gamemodes mod.",
                 OffText = AlphasGame.Prefix + "Alphas mode is off.",
-                Description = n => "DEFAULT + " + AlphaArt.Word(true) + " / " + AlphaArt.Word(false) + ": Alpha hackers hack, Beta hackers secure. "
+                Description = n => "<color=#8C8C8C>(experimental)</color> DEFAULT + " + AlphaArt.Word(true) + " / " + AlphaArt.Word(false) + ": Alpha hackers hack, Beta hackers secure. "
                     + "5 to 7 players, everyone needs More Gamemodes."
                     + (n >= AlphasGame.MinPlayers && n <= AlphasGame.MaxPlayers ? "\n" + n + " players: " + AlphasGame.CompositionText(n, true) + "." : Warning(n, AlphasGame.MinPlayers, AlphasGame.MaxPlayers)),
             },
@@ -85,7 +89,7 @@ namespace MoreGamemodes
                 case 2: return "<color=#FFD84A>" + label + "</color>";
                 default:
                     if (label == "Payload") return "<color=#C9A0FF>" + label + "</color>";
-                    if (label == "Alphas") return AlphaArt.Gradient(label, AlphaArt.AlphaTop, AlphaArt.AlphaBottom);
+                    if (label == "Alphas") return AlphaArt.Gradient(label, AlphaArt.AlphaTop, AlphaArt.AlphaBottom) + Experimental;
                     return label;
             }
         }
@@ -107,6 +111,9 @@ namespace MoreGamemodes
                 + "5 to 7 players (bots fill up to 5), everyone needs the More Gamemodes mod.";
             return label;
         }
+
+        // Alphas est encore en test : on le dit dans le lobby (pas en partie)
+        private const string Experimental = " <color=#8C8C8C>(experimental)</color>";
 
         private static string Warning(int n, int min, int max) =>
             n >= min && n <= max ? "" : $"\n<color=#ED1C25>Needs {min} to {max} players (now {n}).</color>";
@@ -195,13 +202,13 @@ namespace MoreGamemodes
                 {
                     mode = def.Mode;
                     lobbyId = cfg.LobbyID ?? "";
-                    SendLobby(def.OnText);
+                    SendLobbyMode(def.Mode);
                 }
                 return false;
             }
             if (byUser && host && Current != Mode.None)
             {
-                SendLobby(Find(Current).OffText);
+                SendLobbyMode(Mode.None);
                 lobbyId = null;
             }
             return true;
@@ -227,7 +234,7 @@ namespace MoreGamemodes
 
             int players = PlayerCount(cfg);
             lastPublic = cfg.GameOptions != null && cfg.GameOptions.Visibility == Visibility.Public;
-            if (def != null && cfg.Host && players > lastPlayerCount) SendLobby(def.OnText); // pour ceux qui viennent d'arriver
+            if (def != null && cfg.Host && players > lastPlayerCount) SendLobbyMode(def.Mode); // pour ceux qui viennent d'arriver
             lastPlayerCount = players;
 
             if (def != null)
@@ -238,23 +245,42 @@ namespace MoreGamemodes
             }
         }
 
-        /// <summary>Annonces de l'hote dans le chat du lobby.</summary>
-        public static void OnLobbyMessage(LobbyMessagePacket packet)
+        /// <summary>
+        /// Annonces de l'hote dans le chat du lobby. Vrai pour une annonce codee : lue ici, elle ne s'affiche pas.
+        /// </summary>
+        public static bool OnLobbyMessage(LobbyMessagePacket packet)
         {
-            if (packet?.Message == null) return;
+            if (packet?.Message == null) return false;
+            if (lobbyCodec.Decode(packet.Message, out byte kind, out byte data, out _))
+            {
+                if (kind == (byte)LobbyKind.Mode && FromHost(packet)) ApplyMode((Mode)data);
+                return true;
+            }
             var def = Defs.FirstOrDefault(d => packet.Message == d.OnText || packet.Message == d.OffText);
-            if (def == null) return;
+            if (def == null) return false;
+            if (!FromHost(packet)) return false;
+            ApplyMode(packet.Message == def.OnText ? def.Mode : Current == def.Mode ? Mode.None : Current);
+            return false;
+        }
+
+        private static bool FromHost(LobbyMessagePacket packet)
+        {
             var screen = Object.FindObjectOfType<CustomGameScreen>();
             var cfg = screen != null ? Config(screen) : null;
-            bool fromHost = packet.Sender != null && (packet.Sender.Host
+            return packet.Sender != null && (packet.Sender.Host
                 || (cfg?.Players != null && cfg.Players.Any(p => p.Host && p.Nickname == packet.Sender.Nickname)));
-            if (!fromHost) return;
-            if (packet.Message == def.OnText)
+        }
+
+        private static void ApplyMode(Mode m)
+        {
+            var screen = Object.FindObjectOfType<CustomGameScreen>();
+            var cfg = screen != null ? Config(screen) : null;
+            if (m == Mode.Payload || m == Mode.Alphas)
             {
-                mode = def.Mode;
+                mode = m;
                 lobbyId = cfg?.LobbyID ?? "";
             }
-            else if (Current == def.Mode) lobbyId = null;
+            else lobbyId = null;
             if (screen != null) AfterResetUI(screen);
         }
 
@@ -287,7 +313,8 @@ namespace MoreGamemodes
                 {
                     text.supportRichText = true;
                     // mode indisponible : grise, avec le nombre de joueurs qu'il faut, ex. "Payload (7-8)"
-                    text.text = ok ? ColoredLabel(i, label) : label + (fits ? " (no bots)" : " (" + range + ")");
+                    string shown = label == "Alphas" ? label + " (experimental)" : label;
+                    text.text = ok ? ColoredLabel(i, label) : fits ? shown : shown + " (" + range + ")";
                     if (!ok) text.color = new Color(0.42f, 0.42f, 0.42f, 1f);
                     text.raycastTarget = false; // l'infobulle est sur toute la ligne, le texte ne doit pas capter la souris
                 }
@@ -313,11 +340,12 @@ namespace MoreGamemodes
             drp.captionText.text = ColoredLabel(v, drp.options[v].text);
         }
 
-        private static void SendLobby(string text)
+        /// <summary>Annonce codee du mode (invisible pour les joueurs qui ont le mod).</summary>
+        private static void SendLobbyMode(Mode m)
         {
             if (NetworkManager.Instance == null) return;
-            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = text });
-            Plugin.Log.LogInfo("More Gamemodes: lobby announcement sent.");
+            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = lobbyCodec.Encode((byte)LobbyKind.Mode, (byte)m, 0) });
+            Plugin.Log.LogInfo("More Gamemodes: lobby mode sent (" + m + ").");
         }
     }
 
@@ -347,7 +375,12 @@ namespace MoreGamemodes
     [HarmonyPatch(typeof(GlobalChat), "OnLobbyMessage")]
     internal static class Patch_LobbyMessage
     {
-        private static void Prefix(LobbyMessagePacket packet) => Plugin.Safe("lobby message", () => Lobby.OnLobbyMessage(packet));
+        private static bool Prefix(LobbyMessagePacket packet)
+        {
+            bool coded = false;
+            Plugin.Safe("lobby message", () => coded = Lobby.OnLobbyMessage(packet));
+            return !coded;
+        }
     }
 
     [HarmonyPatch(typeof(Dropdown), nameof(Dropdown.RefreshShownValue))]

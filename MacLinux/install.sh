@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# MINDNIGHT Mods for macOS and Linux: installs BepInEx (the mod loader) and the mods into MINDNIGHT.
-# Usually started by double-clicking "MINDNIGHT Mods Launcher" (windows, no terminal needed).
+# PlimpMods for macOS and Linux: installs BepInEx (the mod loader) and the mods into MINDNIGHT.
+# Usually started by double-clicking "PlimpMods" (windows, no terminal needed).
 # From a terminal:  bash install.sh [--status | --install | --uninstall | --enable | --disable] [--game "<folder>"] [--yes]
 #
 # Everything stays inside the MINDNIGHT folder (and the game's Steam launch option). Nothing is sent anywhere.
@@ -12,7 +12,7 @@ BEPINEX_VERSION="__BEPINEX_VERSION__"
 QOL_VERSION="__QOL_VERSION__"
 MOREGAMEMODES_VERSION="__MOREGAMEMODES_VERSION__"
 APP_ID="667870"
-TITLE="MINDNIGHT Mods Launcher"
+TITLE="PlimpMods"
 
 # ------------------------------------------------------------------ systeme
 
@@ -20,7 +20,7 @@ OS="${MINDNIGHT_MODS_TEST_OS:-$(uname -s)}"   # variable de test seulement
 case "$OS" in
     Darwin) PLATFORM="macos"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_macos_universal_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.dylib" ;;
     Linux)  PLATFORM="linux"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_linux_x64_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.so" ;;
-    *) echo "This is for macOS and Linux. On Windows, use MindnightModsLauncher.exe."; exit 1 ;;
+    *) echo "This is for macOS and Linux. On Windows, use PlimpMods-x.y.z.exe."; exit 1 ;;
 esac
 
 # ------------------------------------------------------------------ interface : fenetres (Mac / Linux) ou terminal
@@ -310,7 +310,7 @@ build_status() {
 }
 
 print_status() {
-    printf '\n%sMINDNIGHT Mods: status (%s)%s\n' "$B" "$PLATFORM" "$N"
+    printf '\n%sPlimpMods: status (%s)%s\n' "$B" "$PLATFORM" "$N"
     printf '%s' "$STATUS" | sed -e "s/^\[OK\]/  $G[ OK ]$N/" -e "s/^\[--\]/  $R[ -- ]$N/" -e "s/^\[  \]/  [    ]/" -e "s/^        ->/         $C>$N/"
 }
 
@@ -444,7 +444,7 @@ case "$ACTION" in
         [ -z "$GUI" ] && print_status
         if [ "$PROBLEMS" -eq 0 ]; then header="Everything is ready: start MINDNIGHT from Steam."; else header="Something is not ready yet ($PROBLEMS). 'Install / update' fixes it."; fi
         if [ -n "$GUI" ]; then
-            menu_text="MINDNIGHT Mods  -  Quality Of Life v$QOL_VERSION, More Gamemodes v$MOREGAMEMODES_VERSION, BepInEx $BEPINEX_VERSION
+            menu_text="PlimpMods  -  Quality Of Life v$QOL_VERSION, More Gamemodes v$MOREGAMEMODES_VERSION, BepInEx $BEPINEX_VERSION
 
 $STATUS
 $header"

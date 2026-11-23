@@ -33,14 +33,23 @@ namespace MoreGamemodes
         /// <summary>4 octets aleatoires + 6 octets masques : magie, type, deux donnees, deux octets de bourrage.</summary>
         public string Encode(byte kind, byte d0, byte d1)
         {
+            var pad = new byte[2];
+            rng.NextBytes(pad);
+            return Encode(kind, d0, d1, pad[0], pad[1]);
+        }
+
+        /// <summary>Meme format, les deux octets de bourrage portant des donnees.</summary>
+        public string Encode(byte kind, byte d0, byte d1, byte d2, byte d3)
+        {
             var nonce = new byte[4];
             rng.NextBytes(nonce);
             var plain = new byte[6];
-            rng.NextBytes(plain);
             plain[0] = Magic;
             plain[1] = kind;
             plain[2] = d0;
             plain[3] = d1;
+            plain[4] = d2;
+            plain[5] = d3;
             var ks = KeyStream(nonce);
             var bytes = new byte[10];
             Array.Copy(nonce, bytes, 4);
@@ -48,9 +57,11 @@ namespace MoreGamemodes
             return Prefix + Base32(bytes);
         }
 
-        public bool Decode(string message, out byte kind, out byte d0, out byte d1)
+        public bool Decode(string message, out byte kind, out byte d0, out byte d1) => Decode(message, out kind, out d0, out d1, out _, out _);
+
+        public bool Decode(string message, out byte kind, out byte d0, out byte d1, out byte d2, out byte d3)
         {
-            kind = d0 = d1 = 0;
+            kind = d0 = d1 = d2 = d3 = 0;
             if (message == null || !message.StartsWith(Prefix)) return false;
             var bytes = FromBase32(message.Substring(Prefix.Length).Trim());
             if (bytes == null || bytes.Length != 10) return false;
@@ -63,6 +74,8 @@ namespace MoreGamemodes
             kind = plain[1];
             d0 = plain[2];
             d1 = plain[3];
+            d2 = plain[4];
+            d3 = plain[5];
             return true;
         }
 

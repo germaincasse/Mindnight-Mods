@@ -1,6 +1,6 @@
 # Prepare les fichiers d'une release GitHub dans dist/ :
-#   MindnightModsLauncher-<version>.exe, QualityOfLife-<version>.dll, MoreGamemodes-<version>.dll, manifest.json
-#   (versions + empreintes SHA-256), MindnightMods-Windows/macOS/Linux-<tag>.zip (a partager / installer).
+#   PlimpMods-<version>.exe (le launcher), QualityOfLife-<version>.dll, MoreGamemodes-<version>.dll, manifest.json
+#   (versions + empreintes SHA-256), PlimpMods-Windows/macOS/Linux-<tag>.zip (a partager / installer).
 # Le launcher lit https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/manifest.json
 # puis telecharge les fichiers de la release indiquee par "tag".
 #
@@ -42,10 +42,10 @@ $moreGamemodesVersion = [regex]::Match((Get-Content (Join-Path $root "MoreGamemo
 $launcherVersion = [regex]::Match((Get-Content (Join-Path $root "Launcher/MindnightModsLauncher.csproj") -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
 
 # Fichiers de build nommes avec leur version (manifest.json garde son nom : le launcher le cherche a une adresse fixe)
-$launcherFile = "MindnightModsLauncher-$launcherVersion.exe"
+$launcherFile = "PlimpMods-$launcherVersion.exe"
 $qolFile = "QualityOfLife-$modVersion.dll"
 $moreGamemodesFile = "MoreGamemodes-$moreGamemodesVersion.dll"
-Copy-Item (Join-Path $root "Launcher/bin/Release/MindnightModsLauncher.exe") (Join-Path $dist $launcherFile)
+Copy-Item (Join-Path $root "Launcher/bin/Release/PlimpMods.exe") (Join-Path $dist $launcherFile)
 Copy-Item (Join-Path $root "QualityOfLife/bin/Release/QualityOfLife.dll") (Join-Path $dist $qolFile)
 Copy-Item (Join-Path $root "MoreGamemodes/bin/Release/MoreGamemodes.dll") (Join-Path $dist $moreGamemodesFile)
 
@@ -138,17 +138,17 @@ $script = $script.Replace("__BEPINEX_VERSION__", $bepVersion).Replace("__QOL_VER
 $qolBytes = [IO.File]::ReadAllBytes((Join-Path $dist $qolFile))
 $moreGamemodesBytes = [IO.File]::ReadAllBytes((Join-Path $dist $moreGamemodesFile))
 
-# macOS : une appli "MINDNIGHT Mods Launcher.app" (le script s'ouvre en fenetres, sans terminal)
-$macZip = Join-Path $dist "MindnightMods-macOS-$Tag.zip"
+# macOS : une appli "PlimpMods.app" (le script s'ouvre en fenetres, sans terminal)
+$macZip = Join-Path $dist "PlimpMods-macOS-$Tag.zip"
 $zip = [System.IO.Compression.ZipFile]::Open($macZip, [System.IO.Compression.ZipArchiveMode]::Create)
-$app = "MINDNIGHT Mods Launcher.app/Contents"
+$app = "PlimpMods.app/Contents"
 $plist = @"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>MINDNIGHT Mods Launcher</string>
-    <key>CFBundleDisplayName</key><string>MINDNIGHT Mods Launcher</string>
+    <key>CFBundleName</key><string>PlimpMods</string>
+    <key>CFBundleDisplayName</key><string>PlimpMods</string>
     <key>CFBundleIdentifier</key><string>io.github.germaincasse.mindnightmods</string>
     <key>CFBundleVersion</key><string>$launcherVersion</string>
     <key>CFBundleShortVersionString</key><string>$launcherVersion</string>
@@ -160,7 +160,7 @@ $plist = @"
 </dict>
 </plist>
 "@
-$macLauncher = "#!/bin/bash`n# MINDNIGHT Mods Launcher (macOS) : ouvre l'installation en fenetres`nDIR=`"`$(cd `"`$(dirname `"`$0`")/../Resources`" && pwd)`"`nMINDNIGHT_MODS_GUI=1 exec /bin/bash `"`$DIR/install.sh`" `"`$@`"`n"
+$macLauncher = "#!/bin/bash`n# PlimpMods (macOS) : ouvre l'installation en fenetres`nDIR=`"`$(cd `"`$(dirname `"`$0`")/../Resources`" && pwd)`"`nMINDNIGHT_MODS_GUI=1 exec /bin/bash `"`$DIR/install.sh`" `"`$@`"`n"
 Add-ZipBytes $zip "$app/Info.plist" (Text-Bytes $plist) 0x81A4
 Add-ZipBytes $zip "$app/MacOS/launcher" (Text-Bytes $macLauncher) 0x81ED
 Add-ZipBytes $zip "$app/Resources/install.sh" (Text-Bytes $script) 0x81ED
@@ -173,21 +173,21 @@ $zip.Dispose()
 Set-ZipMadeByUnix $macZip
 
 # Windows : le launcher et son mode d'emploi dans un zip (pratique a envoyer : Discord, mail... bloquent souvent les .exe)
-$winZip = Join-Path $dist "MindnightMods-Windows-$Tag.zip"
+$winZip = Join-Path $dist "PlimpMods-Windows-$Tag.zip"
 $zip = [System.IO.Compression.ZipFile]::Open($winZip, [System.IO.Compression.ZipArchiveMode]::Create)
-$wf = "MINDNIGHT Mods"
+$wf = "PlimpMods"
 Add-ZipBytes $zip "$wf/$launcherFile" ([IO.File]::ReadAllBytes((Join-Path $dist $launcherFile))) 0x81ED
 Add-ZipBytes $zip "$wf/README.txt" ([Text.Encoding]::UTF8.GetBytes([IO.File]::ReadAllText((Join-Path $root "MacLinux/README-Windows.txt")).Replace("`r`n", "`n").Replace("`n", "`r`n"))) 0x81A4
 $zip.Dispose()
 
 # Linux / Steam Deck : un lanceur a double-cliquer (.sh) et un raccourci (.desktop)
-$linZip = Join-Path $dist "MindnightMods-Linux-$Tag.zip"
+$linZip = Join-Path $dist "PlimpMods-Linux-$Tag.zip"
 $zip = [System.IO.Compression.ZipFile]::Open($linZip, [System.IO.Compression.ZipArchiveMode]::Create)
-$lf = "MINDNIGHT Mods Launcher"
-$linLauncher = "#!/usr/bin/env bash`n# MINDNIGHT Mods Launcher (Linux) : ouvre l'installation en fenetres (zenity / kdialog)`nDIR=`"`$(cd `"`$(dirname `"`$0`")`" && pwd)`"`nMINDNIGHT_MODS_GUI=1 exec bash `"`$DIR/files/install.sh`" `"`$@`"`n"
-$desktop = "[Desktop Entry]`nType=Application`nName=MINDNIGHT Mods Launcher`nComment=Install and update the MINDNIGHT mods`nExec=bash -c 'cd `"`$(dirname `"`$1`")`" && MINDNIGHT_MODS_GUI=1 bash files/install.sh' launcher %k`nIcon=applications-games`nTerminal=false`nCategories=Game;`n"
-Add-ZipBytes $zip "$lf/MINDNIGHT Mods Launcher.sh" (Text-Bytes $linLauncher) 0x81ED
-Add-ZipBytes $zip "$lf/MINDNIGHT Mods Launcher.desktop" (Text-Bytes $desktop) 0x81ED
+$lf = "PlimpMods"
+$linLauncher = "#!/usr/bin/env bash`n# PlimpMods (Linux) : ouvre l'installation en fenetres (zenity / kdialog)`nDIR=`"`$(cd `"`$(dirname `"`$0`")`" && pwd)`"`nMINDNIGHT_MODS_GUI=1 exec bash `"`$DIR/files/install.sh`" `"`$@`"`n"
+$desktop = "[Desktop Entry]`nType=Application`nName=PlimpMods`nComment=Install and update the MINDNIGHT mods`nExec=bash -c 'cd `"`$(dirname `"`$1`")`" && MINDNIGHT_MODS_GUI=1 bash files/install.sh' launcher %k`nIcon=applications-games`nTerminal=false`nCategories=Game;`n"
+Add-ZipBytes $zip "$lf/PlimpMods.sh" (Text-Bytes $linLauncher) 0x81ED
+Add-ZipBytes $zip "$lf/PlimpMods.desktop" (Text-Bytes $desktop) 0x81ED
 Add-ZipBytes $zip "$lf/files/install.sh" (Text-Bytes $script) 0x81ED
 Add-ZipBytes $zip "$lf/files/mods/QualityOfLife.dll" $qolBytes 0x81A4
 Add-ZipBytes $zip "$lf/files/mods/MoreGamemodes.dll" $moreGamemodesBytes 0x81A4
@@ -196,8 +196,22 @@ Add-ZipBytes $zip "$lf/README.txt" ([IO.File]::ReadAllBytes((Join-Path $root "Ma
 $zip.Dispose()
 Set-ZipMadeByUnix $linZip
 
+# Page de telechargement (racine du site de mises a jour, https://plimpmods.pages.dev) : modele site/index.html rempli
+# avec les fichiers et versions de cette release, plus la police du launcher, le logo Ko-fi et le fond (fond d'ecran
+# officiel du jeu avec du grain, genere dans tools/cache depuis le dossier du jeu s'il manque).
+$page = [IO.File]::ReadAllText((Join-Path $root "site/index.html"))
+$page = $page.Replace("{{LAUNCHER_FILE}}", $launcherFile).Replace("{{LAUNCHER_VERSION}}", $launcherVersion).Replace("{{TAG}}", $Tag)
+$page = $page.Replace("{{QOL_VERSION}}", $modVersion).Replace("{{MG_VERSION}}", $moreGamemodesVersion).Replace("{{DATE}}", (Get-Date -Format "yyyy-MM-dd"))
+[IO.File]::WriteAllText((Join-Path $dist "index.html"), $page, (New-Object System.Text.UTF8Encoding $false))
+Copy-Item (Join-Path $root "Launcher/Resources/MUNRO.ttf") (Join-Path $dist "MUNRO.ttf")
+Copy-Item (Join-Path $root "Launcher/Resources/MUNRO-OFL.txt") (Join-Path $dist "MUNRO-OFL.txt")
+Copy-Item (Join-Path $root "Launcher/Resources/kofi.png") (Join-Path $dist "kofi.png")
+$bg = Join-Path $cache "site-background.jpg"
+if (-not (Test-Path $bg)) { & (Join-Path $PSScriptRoot "make-site-background.ps1") -Out $bg }
+if (Test-Path $bg) { Copy-Item $bg (Join-Path $dist "background.jpg") } else { Write-Warning "no site background (MINDNIGHT wallpaper not found)" }
+
 Write-Host ""
 Write-Host "Release $Tag ready in dist/ (launcher $launcherVersion, QualityOfLife $modVersion, MoreGamemodes $moreGamemodesVersion):"
 Get-ChildItem $dist | ForEach-Object { "  {0,-28} {1,8} bytes" -f $_.Name, $_.Length }
 Write-Host ""
-Write-Host "Publish: create a GitHub release with tag '$Tag' and upload the 7 files of dist/."
+Write-Host "Publish: powershell -File tools/deploy-pages.ps1 (uploads dist/ to https://plimpmods.pages.dev)."

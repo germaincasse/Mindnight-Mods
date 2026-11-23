@@ -4,13 +4,14 @@
     <OutputType>WinExe</OutputType>
     <!-- .NET Framework 4.8 : present sur tout Windows 10/11, donc un exe leger sans installation -->
     <TargetFramework>net48</TargetFramework>
-    <AssemblyName>MindnightModsLauncher</AssemblyName>
+    <!-- Exe produit : PlimpMods.exe (namespace et nom du .csproj gardes de l'ancien nom) -->
+    <AssemblyName>PlimpMods</AssemblyName>
     <RootNamespace>MindnightModsLauncher</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>1.5.0</Version>
-    <Product>MINDNIGHT Mods Launcher</Product>
+    <Version>1.6.2</Version>
+    <Product>PlimpMods</Product>
     <Company>Plimpton</Company>
     <Description>Launches MINDNIGHT with community mods and keeps them up to date.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>

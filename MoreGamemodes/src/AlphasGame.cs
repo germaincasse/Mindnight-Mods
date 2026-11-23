@@ -38,6 +38,9 @@ namespace MoreGamemodes
         private static readonly Codec codec = new Codec(Prefix, "REDACTED", (byte)Kind.Converted);
 
         private static bool active, gameEnded, shownIntro;
+        // Partie pour laquelle le mode a ete lance : l'etat garde apres la fin (pour une reconnexion) ne doit pas
+        // s'appliquer a la partie suivante, entre le chargement de sa scene et son debut.
+        private static PlayManager startedFor;
         private static string gameKey;
         private static int mask = -1;          // bit par siege : 1 = Alpha au depart. -1 : pas encore recu
         private static int distributor = -1;   // siege qui a tire les alignements
@@ -89,7 +92,10 @@ namespace MoreGamemodes
 
         private static bool CountOk(PlayManager pm) => pm.GuysList.Count >= MinPlayers && pm.GuysList.Count <= MaxPlayers;
 
-        public static bool IsAlphasGame => active && PlayManager.Instance != null;
+        public static bool IsAlphasGame => On(PlayManager.Instance);
+
+        /// <summary>Mode Alphas lance pour cette partie-la (pas pour une partie precedente).</summary>
+        private static bool On(PlayManager pm) => active && pm != null && pm == startedFor;
 
         /// <summary>Distribution reussie : tout le monde a confirme les alignements recus.</summary>
         public static bool Ready => IsAlphasGame && mask >= 0 && AllAcked(PlayManager.Instance);
@@ -142,19 +148,14 @@ namespace MoreGamemodes
             }
             string key = PayloadGame.KeyOf(pm);
             ResetUi();
-            if (active && key == gameKey)
+            if (active && key == gameKey && !gameEnded)
             {
-                // Reconnexion a la meme partie : on garde ce qui a ete echange, sans rien renvoyer.
+                // Reconnexion a la meme partie (pas finie) : on garde ce qui a ete echange, sans rien renvoyer.
+                startedFor = pm;
                 shownIntro = true;
                 return;
             }
-            active = true;
-            gameKey = key;
-            mask = distributor = ackedMask = -1;
-            declared.Clear();
-            deduced.Clear();
-            gameEnded = false;
-            shownIntro = false;
+            Begin(pm, key);
             StartExchange(pm);
             if (SandboxBridge.AlphasSelected) Plugin.Instance.StartCoroutine(SandboxBridge.PlayAlphasBots(pm));
             Plugin.Log.LogInfo("Alphas: Alphas game, starting the exchange.");
@@ -175,6 +176,20 @@ namespace MoreGamemodes
             yield return ChatOut.Send(Prefix + "Alphas needs " + MinPlayers + " to " + MaxPlayers + " players. This is a regular DEFAULT game.");
         }
 
+        /// <summary>Nouvelle partie Alphas : on repart de zero (rien de la partie precedente).</summary>
+        private static void Begin(PlayManager pm, string key)
+        {
+            ResetUi();
+            active = true;
+            startedFor = pm;
+            gameKey = key;
+            mask = distributor = ackedMask = -1;
+            declared.Clear();
+            deduced.Clear();
+            gameEnded = false;
+            shownIntro = false;
+        }
+
         private static void StartExchange(PlayManager pm)
         {
             acked.Clear();
@@ -183,7 +198,7 @@ namespace MoreGamemodes
             routine = Plugin.Instance.StartCoroutine(Run(pm));
         }
 
-        private static bool Alive(PlayManager pm) => active && pm != null && PlayManager.Instance == pm;
+        private static bool Alive(PlayManager pm) => On(pm) && PlayManager.Instance == pm;
 
         private static float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
 
@@ -264,14 +279,9 @@ namespace MoreGamemodes
         private static void Retry()
         {
             var pm = PlayManager.Instance;
-            if (!DefaultCustom(pm) || !CountOk(pm) || (active && AllAcked(pm)) || Time.time - lastStart < 8f) return;
-            if (!active)
-            {
-                // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
-                active = true;
-                gameKey = PayloadGame.KeyOf(pm);
-                mask = distributor = ackedMask = -1;
-            }
+            if (!DefaultCustom(pm) || !CountOk(pm) || (On(pm) && AllAcked(pm)) || Time.time - lastStart < 8f) return;
+            // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
+            if (!On(pm)) Begin(pm, PayloadGame.KeyOf(pm));
             ackedMask = -1;
             Plugin.Log.LogInfo("Alphas: retrying the distribution.");
             StartExchange(pm);
@@ -287,8 +297,8 @@ namespace MoreGamemodes
                 Retry();
                 return;
             }
-            if (!active || !codec.Decode(packet.Message, out byte k, out byte d0, out byte d1)) return;
             var pm = PlayManager.Instance;
+            if (!On(pm) || !codec.Decode(packet.Message, out byte k, out byte d0, out byte d1)) return;
             int data = d0 | (d1 << 8);
             switch ((Kind)k)
             {
@@ -465,7 +475,6 @@ namespace MoreGamemodes
             int me = Me(pm);
             if (AlignmentOf(me) != Beta) return;
             declared.Add(me);
-            ChatOut.System(Prefix + "You hacked, so you are now <s>" + AlphaArt.Word(false) + "</s> " + AlphaArt.Word(true) + " for the rest of the game.");
             RefreshUi(pm);
         }
 
@@ -502,8 +511,23 @@ namespace MoreGamemodes
 
         // ------------------------------------------------------------------ interface
 
+        /// <summary>
+        /// Retire tout ce que le mode a ajoute a l'interface (lettres, ligne de composition, roles modifies), et pas
+        /// seulement les references : sinon, dans la meme scene, une nouvelle distribution les afficherait en double.
+        /// </summary>
         private static void ResetUi()
         {
+            foreach (var img in icons.Values) if (img != null) Object.Destroy(img.gameObject);
+            foreach (var img in formerIcons.Values) if (img != null) Object.Destroy(img.gameObject);
+            foreach (var kv in roleTexts)
+            {
+                var txt = kv.Key != null ? kv.Key.txtRole : null;
+                if (txt == null) continue;
+                txt.text = kv.Value;
+                var strike = txt.transform.Find("MgStrike");
+                if (strike != null) strike.gameObject.SetActive(false);
+            }
+            if (compositionLine != null) Object.Destroy(compositionLine.gameObject);
             icons.Clear();
             formerIcons.Clear();
             roleTexts.Clear();
@@ -785,7 +809,6 @@ namespace MoreGamemodes
                     shortLine += list;
                 }
             }
-            ChatOut.System(Prefix + line);
             line = shortLine;
 
             var intro = pm.IsHacker ? pm.ui?.pnlIntroBad : pm.ui?.pnlIntroGood;
@@ -810,18 +833,18 @@ namespace MoreGamemodes
 
         public static void BeforeGameEnd()
         {
-            if (!active) return;
-            gameEnded = true;
             var pm = PlayManager.Instance;
+            if (!On(pm)) return;
+            gameEnded = true;
             foreach (var intro in new[] { pm?.ui?.pnlIntroGood, pm?.ui?.pnlIntroBad })
                 if (intro != null && intro.transform.parent.gameObject.activeSelf) intro.transform.parent.gameObject.SetActive(false);
         }
 
-        /// <summary>Fin : tous les alignements sont reveles (lettre grecque sur chaque joueur, et un message local).</summary>
+        /// <summary>Fin : tous les alignements sont reveles (lettre grecque sur chaque joueur).</summary>
         public static void OnGameEnd(GameEndPacket packet)
         {
             var pm = PlayManager.Instance;
-            if (!active || pm == null || mask < 0) return;
+            if (!On(pm) || mask < 0) return;
             gameEnded = true;
             int me = Me(pm);
             // un Beta devenu Alpha le dit (la partie est finie, plus rien a cacher)
@@ -829,24 +852,14 @@ namespace MoreGamemodes
                 Plugin.Instance.StartCoroutine(ChatOut.Send(codec.Encode((byte)Kind.Converted, (byte)me, 0)));
             Deduce(pm, packet?.Hackers ?? new int[0]);
             RefreshUi(pm);
-            Plugin.Instance.StartCoroutine(Summary(pm));
+            Plugin.Instance.StartCoroutine(LateRefresh(pm));
         }
 
-        private static IEnumerator Summary(PlayManager pm)
+        /// <summary>Rafraichit les lettres apres les derniers messages "devenu Alpha" de fin de partie.</summary>
+        private static IEnumerator LateRefresh(PlayManager pm)
         {
-            yield return new WaitForSeconds(1.5f); // laisse arriver les messages "devenu Alpha"
-            if (PlayManager.Instance != pm) yield break;
-            var guys = InNumberOrder(pm).ToList();
-            // un Beta devenu Alpha est liste avec les Alphas, suivi de "(Beta)" barre
-            string Label(Guy g) => PlayerColors.GuyName(g) + (!InitialAlpha(g.Slot) && AlignmentOf(g.Slot) == Alpha ? " (<s>" + AlphaArt.Word(false) + "</s>)" : "");
-            string Names(bool alpha)
-            {
-                var list = guys.Where(g => (AlignmentOf(g.Slot) == Alpha) == alpha).Select(Label).ToArray();
-                return list.Length > 0 ? string.Join(", ", list) : "none";
-            }
-            string text = Prefix + AlphaArt.Word(true, true) + ": " + Names(true) + ". " + AlphaArt.Word(false, true) + ": " + Names(false) + ".";
-            ChatOut.System(text);
-            RefreshUi(pm);
+            yield return new WaitForSeconds(1.5f);
+            if (PlayManager.Instance == pm) RefreshUi(pm);
         }
 
         public static void OnExit()

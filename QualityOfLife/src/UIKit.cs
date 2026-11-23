@@ -227,6 +227,17 @@ namespace QualityOfLife
         }
     }
 
+    /// <summary>
+    /// Arrete les clics sur un cadre : sans lui, un clic dans le cadre (hors bouton) remonte jusqu'au fond assombri,
+    /// qui ferme la fenetre quand on clique a cote.
+    /// </summary>
+    public class QolClickSink : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler
+    {
+        public void OnPointerDown(PointerEventData e) { }
+        public void OnPointerUp(PointerEventData e) { }
+        public void OnPointerClick(PointerEventData e) { }
+    }
+
     /// <summary>Deplace une fenetre en la glissant a la souris (clic gauche).</summary>
     public class QolDragHandle : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {

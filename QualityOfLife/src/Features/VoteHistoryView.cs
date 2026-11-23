@@ -21,6 +21,8 @@ namespace QualityOfLife
     internal static class VoteHistoryView
     {
         private const float MinCellWidth = 22f, MaxCellWidth = 110f, MinRowHeight = 10f;
+        // plafond : avec tres peu de joueurs (partie de test), les lignes ne deviennent pas geantes
+        private const float MaxRowHeight = 56f;
         private const float CellSpacing = 2f, NodeGap = 4f, RowSpacing = 2f, SeparatorWidth = 2f;
         // hauteur des deux lignes d'en-tete, en lignes de joueur
         private const float NodeHeaderRows = 1.3f, PropHeaderRows = 0.75f;
@@ -260,10 +262,10 @@ namespace QualityOfLife
         {
             int p = Mathf.Max(1, players);
             float rows = p + NodeHeaderRows + PropHeaderRows;
-            float h = Mathf.Max(MinRowHeight, (size.y - RowSpacing * (p + 1)) / rows);
+            float h = Mathf.Clamp((size.y - RowSpacing * (p + 1)) / rows, MinRowHeight, MaxRowHeight);
             nodeHeaderHeight = Mathf.Floor(h * NodeHeaderRows);
             propHeaderHeight = Mathf.Floor(h * PropHeaderRows);
-            rowHeight = Mathf.Max(MinRowHeight, Mathf.Floor((size.y - RowSpacing * (p + 1) - nodeHeaderHeight - propHeaderHeight) / p));
+            rowHeight = Mathf.Clamp(Mathf.Floor((size.y - RowSpacing * (p + 1) - nodeHeaderHeight - propHeaderHeight) / p), MinRowHeight, MaxRowHeight);
         }
 
         /// <summary>Largeur des cases : la place a droite des noms, partagee entre toutes les colonnes (bornee).</summary>
@@ -416,6 +418,14 @@ namespace QualityOfLife
     /// <summary>Test : ecrit dans le log la structure du tableau des votes du jeu (commande "dumpvh").</summary>
     internal static class VoteHistoryDump
     {
+        public static void DumpTransform(Transform t)
+        {
+            if (t == null) return;
+            var sb = new System.Text.StringBuilder(t.name + " dump:\n");
+            Walk(t, 0, sb);
+            Plugin.Log.LogInfo(sb.ToString());
+        }
+
         public static void Dump()
         {
             var vh = Game.PM?.ui?.VoteHistory;

@@ -13,17 +13,35 @@ namespace MindnightModsLauncher
     /// <summary>Fenetre du launcher : entierement dessinee a la main (pixel art, police Munro, fond du jeu).</summary>
     internal class LauncherForm : Form
     {
-        private const float W = 960f, H = 540f;
+        private const float W = 1024f, H = 576f;
+
+        // Colonne de gauche : titre en haut, Ko-fi et lignes d'information en bas.
+        private const float LeftX = 40f;
+        // Colonne de droite : panneau des mods (liste qui defile), ligne de statut, boutons PLAY.
+        private const float ColX = 512f, ColW = 464f;
+        private static readonly RectangleF PanelRect = new RectangleF(ColX, 64, ColW, 320);
+        private static readonly RectangleF ListRect = new RectangleF(ColX + 16, 124, ColW - 58, 216);
+        private static readonly RectangleF ScrollRect = new RectangleF(ColX + ColW - 30, 124, 12, 216);
+        private const float RowH = 106f, WheelStep = 53f;
+        private const float StatusY = 398f;
+        private static readonly RectangleF VanillaRect = new RectangleF(ColX, 482, 160, 62);
+        private static readonly RectangleF ModdedRect = new RectangleF(ColX + 172, 482, ColW - 172, 62);
 
         private class Widget
         {
             public RectangleF Rect;
             public Action Click;
             public Func<bool> Enabled = () => true;
+            /// <summary>Widget cache : ni dessine, ni cliquable.</summary>
+            public Func<bool> Visible = () => true;
+            /// <summary>Zone hors de laquelle le widget n'est ni dessine ni cliquable (lignes de la liste des mods).</summary>
+            public RectangleF? Clip;
             public Action<Graphics, Widget> Draw;
             public bool Hover, Pressed;
             /// <summary>Infobulle affichee au survol (texte calcule a l'affichage, peut dependre de l'etat).</summary>
             public Func<string> Tip;
+            /// <summary>Bouton de la fenetre d'avertissement : seul cliquable quand elle est ouverte, dessine par-dessus.</summary>
+            public bool Popup;
         }
 
         private class ModRow
@@ -38,25 +56,37 @@ namespace MindnightModsLauncher
             public bool Enabled = true;
         }
 
+        /// <summary>Ce qui occupe le launcher : le bouton concerne affiche "PLEASE WAIT...".</summary>
+        private enum BusyKind { Other, Vanilla, Modded }
+
         private readonly List<Widget> widgets = new List<Widget>();
         private readonly List<ModRow> modRows = new List<ModRow>();
         private readonly List<Widget> rowWidgets = new List<Widget>();
-        private const float RowStep = 88f;
+        private Widget scrollBar;
         private float scale = 1f;
         private Bitmap background;
         private Widget pressed;
 
         private string gameDir;
         private Manifest manifest;
-        private bool modsEnabled = true;
+        /// <summary>Au moins un mod coche (sinon PLAY MODDED laisse la place a un message).</summary>
+        private bool anyTicked = true;
         private volatile bool busy;
+        private BusyKind busyKind;
+        /// <summary>Le jeu est lance : le launcher va se fermer, les boutons restent bloques.</summary>
+        private volatile bool launching;
         private string status = "Starting...";
+        /// <summary>Verification ou mise a jour des mods ratee : on peut jouer quand meme, apres un avertissement.</summary>
+        private volatile bool updateProblem;
+        private string updateProblemText = "";
+        /// <summary>Fenetre d'avertissement ouverte (mods peut-etre pas a jour) : PLAY ANYWAY ou CANCEL.</summary>
+        private bool popupOpen;
         private Color statusColor = Pixel.TextGray;
         private float progress = -1f;
 
         public LauncherForm()
         {
-            Text = "MINDNIGHT Mods Launcher";
+            Text = "PlimpMods";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual; // centree a la main dans OnLoad
             BackColor = Pixel.Bg;
@@ -71,7 +101,45 @@ namespace MindnightModsLauncher
             ClientSize = new Size((int)(W * scale), (int)(H * scale));
 
             BuildWidgets();
-            Shown += (s, e) => RunStartup();
+            Shown += (s, e) =>
+            {
+                RunStartup();
+                StartKofiBounce();
+            };
+        }
+
+        // ------------------------------------------------------------------ rebond de la tasse Ko-fi (au lancement)
+
+        private const double BounceDelay = 0.6, BounceTime = 1.1;
+        private DateTime bounceStart = DateTime.MinValue;
+        private Timer bounceTimer;
+
+        /// <summary>Une fois, peu apres l'ouverture : la tasse fait trois petits rebonds pour attirer l'oeil.</summary>
+        private void StartKofiBounce()
+        {
+            bounceStart = DateTime.UtcNow.AddSeconds(BounceDelay);
+            bounceTimer = new Timer { Interval = 16 };
+            bounceTimer.Tick += (s, e) =>
+            {
+                if ((DateTime.UtcNow - bounceStart).TotalSeconds > BounceTime)
+                {
+                    bounceTimer.Stop();
+                    bounceTimer.Dispose();
+                    bounceStart = DateTime.MinValue;
+                }
+                Invalidate();
+            };
+            bounceTimer.Start();
+        }
+
+        /// <summary>Decalage vertical de la tasse (negatif = vers le haut), en pixels entiers : rebonds amortis.</summary>
+        private float KofiBounce()
+        {
+            if (bounceStart == DateTime.MinValue) return 0f;
+            double t = (DateTime.UtcNow - bounceStart).TotalSeconds;
+            if (t <= 0 || t >= BounceTime) return 0f;
+            double p = t / BounceTime;
+            return (float)-Math.Round(16 * Math.Abs(Math.Sin(p * Math.PI * 3)) * (1 - p));
         }
 
         /// <summary>Ecran ou se trouve la souris (celui que le joueur regarde), sinon l'ecran principal.</summary>
@@ -91,62 +159,58 @@ namespace MindnightModsLauncher
 
         private void BuildWidgets()
         {
-            widgets.Add(new Widget { Rect = new RectangleF(882, 12, 32, 28), Click = () => WindowState = FormWindowState.Minimized, Draw = DrawMinimize });
-            widgets.Add(new Widget { Rect = new RectangleF(918, 12, 32, 28), Click = Close, Draw = DrawClose });
+            widgets.Add(new Widget { Rect = new RectangleF(W - 78, 12, 32, 28), Click = () => WindowState = FormWindowState.Minimized, Draw = DrawMinimize });
+            widgets.Add(new Widget { Rect = new RectangleF(W - 42, 12, 32, 28), Click = Close, Draw = DrawClose });
 
-            // Activer / desactiver tous les mods (doorstop_config.ini)
+            // Barre de defilement de la liste des mods (glissable, clic dans la gouttiere = une page)
+            scrollBar = new Widget { Rect = ScrollRect, Enabled = () => MaxScroll > 0f, Draw = DrawScrollbar };
+            widgets.Add(scrollBar);
+
+            // Pied du panneau des mods : remise a zero des reglages (a gauche), tout desinstaller (a droite)
+            float linkY = PanelRect.Bottom - 30;
+            widgets.Add(LinkWidget(PanelRect.X + 20, linkY, false, "[reset mod settings]", Pixel.Warn, ResetModSettings,
+                () => "Puts the settings of every mod back to their defaults. Your notes and the other mod data are not erased."));
+            widgets.Add(LinkWidget(PanelRect.Right - 20, linkY, true, "[uninstall all]", Pixel.Hacker, UninstallAll,
+                () => "Removes BepInEx and every mod from the MINDNIGHT folder. Your exported games in Documents are kept."));
+
+            // Verification des mises a jour ratee (serveur muet, delai depasse) : on peut la relancer
+            var retry = LinkWidget(PanelRect.Right - 20, PanelRect.Y + 24, true, "[retry update check]", Pixel.Warn, RetryUpdateCheck,
+                () => "Checks for updates again: " + updateProblemText + ". You can also play modded without it, with the mods you have.");
+            retry.Visible = () => updateProblem && !busy;
+            widgets.Add(retry);
+
+            // Jouer sans mods : chargeur de mods coupe, les cases cochees ne changent pas
             widgets.Add(new Widget
             {
-                Rect = new RectangleF(578, 170, 330, 30),
-                Click = ToggleMods,
+                Rect = VanillaRect,
+                Click = PlayVanilla,
                 Enabled = () => !busy && gameDir != null,
-                Tip = () => modsEnabled
-                    ? "Untick to play the vanilla game: BepInEx (the mod loader) is turned off, nothing is removed."
-                    : "Tick to turn the mods back on. Anything missing (BepInEx, mods) is installed.",
-                Draw = (g, w) =>
-                {
-                    var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
-                    Pixel.Pattern(g, modsEnabled ? Pixel.CheckOn : Pixel.CheckOff, pal, w.Rect.X + 2, w.Rect.Y + 5, 2);
-                    Pixel.DrawText(g, modsEnabled ? "MODS ENABLED" : "MODS DISABLED (vanilla game)", 24, w.Hover ? Color.White : (modsEnabled ? Pixel.Text : Pixel.TextGray), w.Rect.X + 32, w.Rect.Y + 2, false);
-                },
+                Tip = () => "Starts MINDNIGHT through Steam without mods: BepInEx (the mod loader) is turned off, nothing is removed and your ticked mods stay ticked.",
+                Draw = DrawVanilla,
             });
 
-            // Tout desinstaller (BepInEx + mods), avec confirmation
+            // Jouer avec les mods (bouton principal, style des boutons clairs du jeu)
             widgets.Add(new Widget
             {
-                Rect = new RectangleF(770, 388, 140, 20),
-                Click = UninstallAll,
+                Rect = ModdedRect,
+                Click = PlayModded,
                 Enabled = () => !busy && gameDir != null,
-                Tip = () => "Removes BepInEx and every mod from the MINDNIGHT folder. Your exported games in Documents are kept.",
-                Draw = (g, w) =>
-                {
-                    var s = Pixel.Measure(g, "[uninstall all]", 16);
-                    Pixel.DrawText(g, "[uninstall all]", 16, w.Hover ? Pixel.Hacker : Pixel.TextGray, w.Rect.Right - s.Width, w.Rect.Y);
-                },
+                Visible = () => anyTicked,
+                Tip = () => "Turns the mods on, installs or updates the ticked mods if needed, then starts MINDNIGHT through Steam. Starting the game from Steam afterwards also loads them.",
+                Draw = DrawModded,
             });
 
-            // Bouton JOUER, style des boutons clairs du jeu
-            widgets.Add(new Widget
-            {
-                Rect = new RectangleF(560, 462, 360, 58),
-                Click = Play,
-                Enabled = () => !busy && gameDir != null,
-                Tip = () => modsEnabled
-                    ? "Installs or updates what is missing, then starts MINDNIGHT through Steam. Starting the game from Steam also loads the mods."
-                    : "Starts MINDNIGHT through Steam, without mods (MODS ENABLED is unticked).",
-                Draw = (g, w) =>
-                {
-                    bool en = w.Enabled();
-                    Color fill = !en ? Color.FromArgb(90, 90, 90) : w.Pressed ? Color.FromArgb(180, 180, 180) : w.Hover ? Color.FromArgb(240, 240, 240) : Color.FromArgb(214, 214, 214);
-                    Pixel.Frame(g, w.Rect, fill, en ? Color.FromArgb(250, 250, 250) : Color.FromArgb(110, 110, 110), en ? Color.FromArgb(130, 130, 130) : Color.FromArgb(70, 70, 70), 3);
-                    Pixel.DrawTextCentered(g, busy ? "PLEASE WAIT..." : "PLAY", 44, en ? Color.FromArgb(46, 46, 46) : Color.FromArgb(60, 60, 60), w.Rect);
-                },
-            });
+            // Fenetre d'avertissement (dessinee par-dessus tout, voir OnPaint)
+            widgets.Add(new Widget { Rect = PopupCancelRect, Popup = true, Visible = () => popupOpen, Click = ClosePopup, Draw = (g, w) => DrawPopupButton(g, w, "CANCEL", false) });
+            widgets.Add(new Widget { Rect = PopupPlayRect, Popup = true, Visible = () => popupOpen, Click = PlayAnyway, Draw = (g, w) => DrawPopupButton(g, w, "PLAY ANYWAY", true) });
 
-            // Ko-fi : tasse pixel art, "buy me a coffee!" en dessous
+            // A la place de PLAY MODDED quand aucun mod n'est coche
+            widgets.Add(new Widget { Rect = ModdedRect, Enabled = () => false, Visible = () => !anyTicked, Draw = DrawNoModHint });
+
+            // Ko-fi : tasse pixel art (qui rebondit au lancement), "buy me a coffee! :)" en dessous
             widgets.Add(new Widget
             {
-                Rect = new RectangleF(40, 398, 132, 84),
+                Rect = new RectangleF(LeftX, 402, 132, 84),
                 Click = () => OpenUrl(Info.KofiUrl),
                 Tip = () => "Like the mods? You can support them on Ko-fi :)",
                 Draw = (g, w) =>
@@ -157,18 +221,18 @@ namespace MindnightModsLauncher
                         float lw = w.Hover ? 70f : 64f, lh = lw * logo.Height / logo.Width;
                         var old = g.InterpolationMode;
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(logo, w.Rect.X + (w.Rect.Width - lw) / 2f, w.Rect.Y + 50 - lh, lw, lh);
+                        g.DrawImage(logo, w.Rect.X + (w.Rect.Width - lw) / 2f, w.Rect.Y + 50 - lh + KofiBounce(), lw, lh);
                         g.InterpolationMode = old;
                     }
-                    var s = Pixel.Measure(g, "buy me a coffee!", 20);
-                    Pixel.DrawText(g, "buy me a coffee!", 20, w.Hover ? Color.White : Pixel.Kofi, w.Rect.X + (w.Rect.Width - s.Width) / 2f, w.Rect.Y + 56);
+                    var s = Pixel.Measure(g, "buy me a coffee! :)", 20);
+                    Pixel.DrawText(g, "buy me a coffee! :)", 20, w.Hover ? Color.White : Pixel.Kofi, w.Rect.X + (w.Rect.Width - s.Width) / 2f, w.Rect.Y + 56);
                 },
             });
 
             // Changer le dossier du jeu
             widgets.Add(new Widget
             {
-                Rect = new RectangleF(40, 494, 470, 18),
+                Rect = new RectangleF(LeftX, 508, 440, 18),
                 Click = ChooseGameDir,
                 Enabled = () => !busy,
                 Tip = () => gameDir == null
@@ -187,11 +251,11 @@ namespace MindnightModsLauncher
             // Lien GitHub
             widgets.Add(new Widget
             {
-                Rect = new RectangleF(40, 514, 500, 18),
-                Click = () => OpenUrl(Info.RepoUrl),
+                Rect = new RectangleF(LeftX, 530, 440, 18),
+                Click = () => OpenUrl(Info.SiteUrl),
                 Tip = () => checkedForUpdates && manifest == null
-                    ? "GitHub can't be reached right now: no update check, the launcher installs the mods it carries. Click to open the project page."
-                    : "The launcher updates itself and the mods from GitHub every time it starts. Click to open the project page.",
+                    ? "The update server can't be reached right now: no update check, the launcher installs the mods it carries. Click to open the download page."
+                    : "The launcher updates itself and the mods every time it starts (from plimpmods.pages.dev). Click to open the download page.",
                 Draw = (g, w) =>
                 {
                     string v = "launcher v" + Info.VersionText + "  ";
@@ -200,9 +264,29 @@ namespace MindnightModsLauncher
                     LauncherUpdateState(out string state, out Color color);
                     Pixel.DrawText(g, state + "  ", 16, color, x, w.Rect.Y);
                     x += Pixel.Measure(g, state + "  ", 16).Width;
-                    Pixel.DrawText(g, "[github]", 16, w.Hover ? Color.White : Pixel.Link, x, w.Rect.Y);
+                    Pixel.DrawText(g, "[website]", 16, w.Hover ? Color.White : Pixel.Link, x, w.Rect.Y);
                 },
             });
+        }
+
+        /// <summary>Lien texte "[...]" : sa zone cliquable suit la largeur du texte (mesuree au dessin).</summary>
+        private Widget LinkWidget(float x, float y, bool alignRight, string text, Color hoverColor, Action click, Func<string> tip)
+        {
+            var w = new Widget
+            {
+                Rect = new RectangleF(alignRight ? x - 120 : x, y, 120, 20),
+                Click = click,
+                Enabled = () => !busy && gameDir != null,
+                Tip = tip,
+            };
+            w.Draw = (g, wd) =>
+            {
+                float tw = Pixel.Measure(g, text, 16).Width;
+                float left = alignRight ? x - tw : x;
+                wd.Rect = new RectangleF(left, y, tw, 20);
+                Pixel.DrawText(g, text, 16, wd.Hover ? hoverColor : Pixel.TextGray, left, y);
+            };
+            return w;
         }
 
         private bool checkedForUpdates;
@@ -231,6 +315,117 @@ namespace MindnightModsLauncher
         {
             Pixel.Fill(g, w.Hover ? Color.FromArgb(70, 70, 70) : Color.FromArgb(160, 20, 20, 20), w.Rect.X, w.Rect.Y, w.Rect.Width, w.Rect.Height);
             Pixel.Pattern(g, Pixel.Minimize, new Dictionary<char, Color> { ['g'] = Color.FromArgb(230, 230, 230) }, w.Rect.X + 9, w.Rect.Y + 7, 2);
+        }
+
+        private void DrawModded(Graphics g, Widget w)
+        {
+            bool en = w.Enabled();
+            Color fill = !en ? Color.FromArgb(90, 90, 90) : w.Pressed ? Color.FromArgb(180, 180, 180) : w.Hover ? Color.FromArgb(240, 240, 240) : Color.FromArgb(214, 214, 214);
+            Pixel.Frame(g, w.Rect, fill, en ? Color.FromArgb(250, 250, 250) : Color.FromArgb(110, 110, 110), en ? Color.FromArgb(130, 130, 130) : Color.FromArgb(70, 70, 70), 3);
+            bool wait = busy && busyKind != BusyKind.Vanilla;
+            Pixel.DrawTextCentered(g, wait ? "PLEASE WAIT..." : "PLAY MODDED", 40, en ? Color.FromArgb(46, 46, 46) : Color.FromArgb(60, 60, 60), w.Rect);
+        }
+
+        private void DrawVanilla(Graphics g, Widget w)
+        {
+            bool en = w.Enabled();
+            Color fill = !en ? Color.FromArgb(40, 40, 40) : w.Pressed ? Color.FromArgb(46, 46, 46) : w.Hover ? Color.FromArgb(86, 86, 86) : Color.FromArgb(64, 64, 64);
+            Pixel.Frame(g, w.Rect, fill, en ? Color.FromArgb(116, 116, 116) : Color.FromArgb(58, 58, 58), en ? Color.FromArgb(36, 36, 36) : Color.FromArgb(28, 28, 28), 3);
+            bool wait = busy && (busyKind == BusyKind.Vanilla || !anyTicked);
+            Color text = !en ? Color.FromArgb(105, 105, 105) : w.Hover ? Color.White : Color.FromArgb(222, 222, 222);
+            Pixel.DrawTextCentered(g, wait ? "PLEASE WAIT..." : "PLAY VANILLA", 22, text, w.Rect);
+        }
+
+        /// <summary>Emplacement vide de PLAY MODDED : il faut cocher au moins un mod.</summary>
+        private void DrawNoModHint(Graphics g, Widget w)
+        {
+            // meme encombrement visible que les boutons (leur contour sombre fait 3 px)
+            var r = RectangleF.Inflate(w.Rect, -3, -3);
+            Pixel.Fill(g, Color.FromArgb(225, 16, 16, 16), r.X, r.Y, r.Width, r.Height);
+            var edge = Color.FromArgb(84, 84, 84);
+            Pixel.Fill(g, edge, r.X, r.Y, r.Width, 2);
+            Pixel.Fill(g, edge, r.X, r.Bottom - 2, r.Width, 2);
+            Pixel.Fill(g, edge, r.X, r.Y, 2, r.Height);
+            Pixel.Fill(g, edge, r.Right - 2, r.Y, 2, r.Height);
+            var lines = new[] { "Tick at least one mod", "to play modded." };
+            float lineH = 22f, y = r.Y + (r.Height - lines.Length * lineH) / 2f;
+            foreach (var l in lines)
+            {
+                var s = Pixel.Measure(g, l, 20);
+                Pixel.DrawText(g, l, 20, Pixel.TextGray, r.X + (r.Width - s.Width) / 2f, y);
+                y += lineH;
+            }
+        }
+
+        // ------------------------------------------------------------------ liste des mods (defilement)
+
+        private float scrollY;
+        private bool dragging;
+        private float dragStartY, dragStartScroll;
+
+        private float MaxScroll => Math.Max(0f, modRows.Count * RowH - ListRect.Height);
+
+        /// <summary>Curseur de la barre de defilement (toute la gouttiere quand tout tient dans la liste).</summary>
+        private RectangleF Thumb()
+        {
+            float max = MaxScroll;
+            if (max <= 0f) return ScrollRect;
+            float h = Math.Max(28f, (float)Math.Round(ScrollRect.Height * ListRect.Height / (modRows.Count * RowH)));
+            float y = ScrollRect.Y + (float)Math.Round((ScrollRect.Height - h) * scrollY / max);
+            return new RectangleF(ScrollRect.X, y, ScrollRect.Width, h);
+        }
+
+        private void ScrollTo(float y)
+        {
+            y = (float)Math.Round(Math.Max(0f, Math.Min(MaxScroll, y)));
+            if (y == scrollY) return;
+            scrollY = y;
+            LayoutRows();
+            if (!dragging) UpdateHover(PointToClient(Cursor.Position));
+            Invalidate();
+        }
+
+        /// <summary>Place les lignes de mods selon le defilement (zone cliquable = case + nom).</summary>
+        private void LayoutRows()
+        {
+            for (int i = 0; i < rowWidgets.Count; i++)
+                rowWidgets[i].Rect = new RectangleF(ListRect.X, ListRect.Y + i * RowH - scrollY + 4, ListRect.Width, 34);
+        }
+
+        private void DrawScrollbar(Graphics g, Widget w)
+        {
+            var t = ScrollRect;
+            Pixel.Fill(g, Color.FromArgb(210, 10, 10, 10), t.X, t.Y, t.Width, t.Height);
+            if (MaxScroll <= 0f)
+            {
+                // rien a faire defiler : curseur eteint sur toute la hauteur
+                Pixel.Frame(g, t, Color.FromArgb(48, 48, 48), Color.FromArgb(62, 62, 62), Color.FromArgb(34, 34, 34));
+                return;
+            }
+            var th = Thumb();
+            Color fill = dragging ? Color.FromArgb(210, 210, 210) : w.Hover ? Color.FromArgb(170, 170, 170) : Color.FromArgb(125, 125, 125);
+            Pixel.Frame(g, th, fill, Color.FromArgb(235, 235, 235), Color.FromArgb(70, 70, 70));
+        }
+
+        private void DrawModRow(Graphics g, Widget wd, ModRow row)
+        {
+            float x = wd.Rect.X, y = wd.Rect.Y;
+            var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
+            Pixel.Pattern(g, row.Enabled ? Pixel.CheckOn : Pixel.CheckOff, pal, x + 4, y + 9, 2);
+            Color nameColor = wd.Hover ? Color.White : (row.Enabled ? Pixel.Text : Pixel.TextGray);
+            Pixel.DrawText(g, row.Entry.Name, 30, nameColor, x + 34, y);
+
+            // Details alignes sous le nom
+            float dx = x + 35, maxW = ListRect.Right - dx - 4;
+            Pixel.DrawText(g, "Installed: " + (row.Installed != null ? "v" + row.Installed : "no"), 16, Pixel.TextGray, dx, y + 38);
+            Pixel.DrawText(g, "Latest: " + (row.Latest != null ? "v" + row.Latest : "?"), 16, Pixel.TextGray, dx + 170, y + 38);
+            Pixel.DrawText(g, Pixel.Ellipsize(g, row.State, 18, maxW), 18, row.StateColor, dx, y + 57);
+            if (!string.IsNullOrEmpty(row.Note))
+                Pixel.DrawText(g, Pixel.Ellipsize(g, row.Note, 14, maxW), 14, row.NoteColor, dx, y + 79);
+
+            // Separation avec la ligne suivante
+            if (modRows.Count > 0 && row != modRows[modRows.Count - 1])
+                Pixel.Fill(g, Color.FromArgb(52, 52, 52), ListRect.X, y - 4 + RowH - 3, ListRect.Width, 2);
         }
 
         // ------------------------------------------------------------------ rendu
@@ -278,63 +473,153 @@ namespace MindnightModsLauncher
             Pixel.Setup(g);
 
             // Titre avec decalage RVB, comme le logo du jeu
-            Pixel.DrawText(g, "MINDNIGHT", 84, Color.FromArgb(200, 237, 28, 37), 44, 34, false);
-            Pixel.DrawText(g, "MINDNIGHT", 84, Color.FromArgb(200, 0, 190, 230), 52, 34, false);
-            Pixel.DrawText(g, "MINDNIGHT", 84, Color.White, 48, 34, false);
-            Pixel.DrawText(g, "MODS LAUNCHER", 30, Pixel.TextGray, 52, 124);
+            Pixel.DrawText(g, "PLIMPMODS", 84, Color.FromArgb(200, 237, 28, 37), 44, 34, false);
+            Pixel.DrawText(g, "PLIMPMODS", 84, Color.FromArgb(200, 0, 190, 230), 52, 34, false);
+            Pixel.DrawText(g, "PLIMPMODS", 84, Color.White, 48, 34, false);
+            Pixel.DrawText(g, "MINDNIGHT MODS LAUNCHER", 30, Pixel.TextGray, 52, 124);
             Pixel.DrawText(g, "community mods by Plimpton", 20, Pixel.TextDim, 52, 158);
 
-            // Panneau des mods
-            var panel = new RectangleF(560, 120, 360, 292);
-            Pixel.Frame(g, panel, Pixel.Panel, Color.FromArgb(200, 80, 80, 80), Color.FromArgb(200, 12, 12, 12));
-            Pixel.DrawText(g, "MODS", 30, Pixel.Text, 578, 132);
-            Pixel.Fill(g, Color.FromArgb(70, 70, 70), 578, 206, 324, 2);
-
-            float y = 214;
-            foreach (var row in modRows)
+            // Panneau des mods : en-tete, liste (dessinee par les widgets des lignes, decoupee a ListRect), pied
+            Pixel.Frame(g, PanelRect, Pixel.Panel, Color.FromArgb(200, 80, 80, 80), Color.FromArgb(200, 12, 12, 12));
+            Pixel.DrawText(g, "MODS", 30, Pixel.Text, PanelRect.X + 20, PanelRect.Y + 12);
+            if (manifest != null && !string.IsNullOrEmpty(manifest.Date) && !updateProblem)
             {
-                // case a cocher + nom : dessines par le widget de la ligne (survol, clic)
-                Pixel.DrawText(g, "Installed: " + (row.Installed != null ? "v" + row.Installed : "no"), 16, Pixel.TextGray, 580, y + 33);
-                Pixel.DrawText(g, "Latest: " + (row.Latest != null ? "v" + row.Latest : "?"), 16, Pixel.TextGray, 760, y + 33);
-                Pixel.DrawText(g, row.State, 18, row.StateColor, 580, y + 50);
-                if (!string.IsNullOrEmpty(row.Note))
-                    Pixel.DrawText(g, row.Note, 14, row.NoteColor, 580, y + 70);
-                y += RowStep;
+                string rel = "Last release: " + manifest.Date;
+                Pixel.DrawText(g, rel, 14, Pixel.TextDim, PanelRect.Right - 20 - Pixel.Measure(g, rel, 14).Width, PanelRect.Y + 26);
             }
-            if (manifest != null && !string.IsNullOrEmpty(manifest.Date))
-                Pixel.DrawText(g, "Last release: " + manifest.Date, 14, Pixel.TextDim, 580, 392);
+            Pixel.Fill(g, Color.FromArgb(70, 70, 70), PanelRect.X + 16, ListRect.Y - 8, PanelRect.Width - 32, 2);
+            Pixel.Fill(g, Color.FromArgb(70, 70, 70), PanelRect.X + 16, ListRect.Bottom + 6, PanelRect.Width - 32, 2);
 
-            // Statut + progression ; sans message, ce qui n'est pas pret (BepInEx absent, mod pas installe...)
+            // Statut (deux lignes au plus) + progression ; sans message, ce qui n'est pas pret pour PLAY MODDED
             string shownStatus = status;
             Color shownColor = statusColor;
             if (string.IsNullOrEmpty(status) && !busy)
             {
-                string problem = Diagnose();
-                if (problem != null) { shownStatus = problem; shownColor = Pixel.Warn; }
+                string problem = Diagnose(out Color problemColor);
+                if (problem != null) { shownStatus = problem; shownColor = problemColor; }
             }
-            Pixel.DrawText(g, shownStatus, 18, shownColor, 562, 418);
+            float sy = StatusY;
+            if (!string.IsNullOrEmpty(shownStatus))
+            {
+                var lines = Pixel.Wrap(g, shownStatus, 18, ColW - 4);
+                if (lines.Count > 2)
+                    lines = new List<string> { lines[0], Pixel.Ellipsize(g, string.Join(" ", lines.GetRange(1, lines.Count - 1)), 18, ColW - 4) };
+                foreach (var l in lines)
+                {
+                    Pixel.DrawText(g, l, 18, shownColor, ColX + 2, sy);
+                    sy += 21;
+                }
+            }
+            // Conseil discret, juste au-dessus des boutons PLAY
+            Pixel.DrawText(g, "Not sure what you're doing? Keep every mod ticked, or none.", 15, Pixel.TextDim, ColX + 2, VanillaRect.Y - 22);
             if (progress >= 0f)
             {
-                var bar = new RectangleF(560, 442, 360, 12);
+                var bar = new RectangleF(ColX, sy + 4, ColW, 12);
                 Pixel.Fill(g, Pixel.Dark, bar.X, bar.Y, bar.Width, bar.Height);
                 Pixel.Fill(g, Pixel.Agent, bar.X + 2, bar.Y + 2, (bar.Width - 4) * Math.Min(1f, progress), bar.Height - 4);
             }
 
-            foreach (var w in widgets) w.Draw(g, w);
-            DrawTooltip(g);
+            foreach (var w in widgets)
+            {
+                if (!w.Visible() || w.Popup) continue;
+                if (w.Clip.HasValue)
+                {
+                    g.SetClip(w.Clip.Value);
+                    w.Draw(g, w);
+                    g.ResetClip();
+                }
+                else w.Draw(g, w);
+            }
+            if (popupOpen) DrawPopup(g);
+            else DrawTooltip(g);
         }
 
-        /// <summary>Ce qui n'est pas pret pour jouer avec les mods (null si tout va bien).</summary>
-        private string Diagnose()
+        // ------------------------------------------------------------------ avertissement : mods peut-etre pas a jour
+
+        private static readonly RectangleF PopupRect = new RectangleF((W - 620) / 2f, (H - 300) / 2f, 620, 300);
+        private static readonly RectangleF PopupCancelRect = new RectangleF(PopupRect.X + 32, PopupRect.Bottom - 86, 250, 58);
+        private static readonly RectangleF PopupPlayRect = new RectangleF(PopupRect.Right - 32 - 250, PopupRect.Bottom - 86, 250, 58);
+
+        private void DrawPopup(Graphics g)
         {
-            if (gameDir == null || !modsEnabled) return null;
+            Pixel.Fill(g, Color.FromArgb(190, 0, 0, 0), 0, 0, W, H);
+            Pixel.Frame(g, PopupRect, Color.FromArgb(250, 30, 29, 28), Pixel.Warn, Color.FromArgb(255, 60, 48, 10), 3);
+            Pixel.DrawTextCentered(g, "WARNING", 40, Pixel.Warn, new RectangleF(PopupRect.X, PopupRect.Y + 16, PopupRect.Width, 48));
+            string text = "Your mods are probably not up to date (" + updateProblemText + "). "
+                + "Playing with an old version can cause problems: modded game modes out of sync with the other players, missing fixes. "
+                + "Try again later to update them.";
+            float y = PopupRect.Y + 76;
+            foreach (var line in Pixel.Wrap(g, text, 19, PopupRect.Width - 64))
+            {
+                var sz = Pixel.Measure(g, line, 19);
+                Pixel.DrawText(g, line, 19, Pixel.Text, PopupRect.X + (PopupRect.Width - sz.Width) / 2f, y);
+                y += 23;
+            }
+            foreach (var w in widgets) if (w.Popup && w.Visible()) w.Draw(g, w);
+        }
+
+        private void DrawPopupButton(Graphics g, Widget w, string label, bool warn)
+        {
+            Color fill = w.Pressed ? Color.FromArgb(46, 46, 46) : w.Hover ? Color.FromArgb(86, 86, 86) : Color.FromArgb(64, 64, 64);
+            Pixel.Frame(g, w.Rect, fill, warn ? Pixel.Warn : Color.FromArgb(116, 116, 116), Color.FromArgb(36, 36, 36), 3);
+            Pixel.DrawTextCentered(g, label, 24, warn ? (w.Hover ? Color.White : Pixel.Warn) : (w.Hover ? Color.White : Color.FromArgb(222, 222, 222)), w.Rect);
+        }
+
+        private void OpenPopup()
+        {
+            popupOpen = true;
+            foreach (var w in widgets) { w.Hover = false; w.Pressed = false; }
+            Invalidate();
+        }
+
+        private void ClosePopup()
+        {
+            popupOpen = false;
+            Invalidate();
+        }
+
+        /// <summary>Joue avec les mods tels qu'ils sont, malgre l'avertissement.</summary>
+        private void PlayAnyway()
+        {
+            ClosePopup();
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("MINDNIGHT is already running.", Pixel.Warn);
+                return;
+            }
+            RunBusy(BusyKind.Modded, () =>
+            {
+                Updater.SetModsEnabled(gameDir, true);
+                string problem = ModdedProblem();
+                if (problem != null)
+                {
+                    SetStatus(problem, Pixel.Hacker);
+                    return;
+                }
+                // le mod du jeu ne bloque pas cette partie-la (le joueur a ete prevenu)
+                Updater.AllowOutdatedLaunch(gameDir);
+                LaunchGame("Launching MINDNIGHT with the mods you have...");
+            });
+        }
+
+        private void RetryUpdateCheck() => RunStartup();
+
+        /// <summary>Ce qui n'est pas pret pour jouer avec les mods (null si tout va bien ou si aucun mod n'est coche).</summary>
+        private string Diagnose(out Color color)
+        {
+            color = Pixel.Warn;
+            if (gameDir == null || !anyTicked) return null;
             try
             {
-                if (!Updater.BepInExInstalled(gameDir)) return "BepInEx (the mod loader) is not installed yet: click PLAY.";
-                if (!Updater.ModsEnabled(gameDir)) return "The mod loader is turned off: untick and tick MODS ENABLED.";
+                if (!Updater.BepInExInstalled(gameDir)) return "BepInEx (the mod loader) is not installed yet: PLAY MODDED installs it.";
                 foreach (var m in AllMods())
                     if (Updater.ModWanted(m) && !File.Exists(Updater.ModPath(gameDir, m)))
-                        return m.Name + " is ticked but not installed yet: click PLAY.";
+                        return m.Name + " is ticked but not installed yet: PLAY MODDED installs it.";
+                if (!Updater.ModsEnabled(gameDir))
+                {
+                    color = Pixel.TextGray;
+                    return "Mods are off since the last vanilla game: PLAY MODDED turns them back on.";
+                }
             }
             catch { }
             return null;
@@ -350,16 +635,7 @@ namespace MindnightModsLauncher
             string text = hovered?.Tip();
             if (string.IsNullOrEmpty(text)) return;
             const float maxW = 320f, pad = 8f, size = 16f;
-            // retour a la ligne mot par mot
-            var lines = new List<string>();
-            string line = "";
-            foreach (var word in text.Split(' '))
-            {
-                string attempt = line.Length == 0 ? word : line + " " + word;
-                if (line.Length > 0 && Pixel.Measure(g, attempt, size).Width > maxW) { lines.Add(line); line = word; }
-                else line = attempt;
-            }
-            if (line.Length > 0) lines.Add(line);
+            var lines = Pixel.Wrap(g, text, size, maxW);
             float lineH = Pixel.Measure(g, "Ag", size).Height + 2f, boxW = 0f;
             foreach (var l in lines) boxW = Math.Max(boxW, Pixel.Measure(g, l, size).Width);
             boxW += pad * 2;
@@ -382,14 +658,18 @@ namespace MindnightModsLauncher
         {
             var lp = Logical(p);
             for (int i = widgets.Count - 1; i >= 0; i--)
-                if (widgets[i].Rect.Contains(lp) && widgets[i].Enabled()) return widgets[i];
+            {
+                var w = widgets[i];
+                if (popupOpen != w.Popup) continue;
+                if (w.Rect.Contains(lp) && (!w.Clip.HasValue || w.Clip.Value.Contains(lp)) && w.Visible() && w.Enabled()) return w;
+            }
             return null;
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        private void UpdateHover(Point p)
         {
-            var hit = HitTest(e.Location);
-            mouse = Logical(e.Location);
+            var hit = HitTest(p);
+            mouse = Logical(p);
             bool changed = hit != null && hit.Tip != null; // l'infobulle suit la souris
             foreach (var w in widgets)
             {
@@ -400,10 +680,30 @@ namespace MindnightModsLauncher
             if (changed) Invalidate();
         }
 
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (dragging)
+            {
+                // Glisser le curseur de la barre : le deplacement de la souris est rapporte a toute la liste.
+                float range = ScrollRect.Height - Thumb().Height;
+                if (range > 0f) ScrollTo(dragStartScroll + (Logical(e.Location).Y - dragStartY) * MaxScroll / range);
+                return;
+            }
+            UpdateHover(e.Location);
+        }
+
         protected override void OnMouseLeave(EventArgs e)
         {
+            if (dragging) return;
             foreach (var w in widgets) w.Hover = false;
             Invalidate();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (MaxScroll <= 0f || !PanelRect.Contains(Logical(e.Location))) return;
+            ScrollTo(scrollY - e.Delta / 120f * WheelStep);
         }
 
         [DllImport("user32.dll")] private static extern bool ReleaseCapture();
@@ -412,7 +712,23 @@ namespace MindnightModsLauncher
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
-            pressed = HitTest(e.Location);
+            var hit = HitTest(e.Location);
+            if (popupOpen && hit == null) return; // la fenetre d'avertissement reste ouverte
+            if (hit != null && hit == scrollBar)
+            {
+                var lp = Logical(e.Location);
+                var thumb = Thumb();
+                if (thumb.Contains(lp))
+                {
+                    dragging = true;
+                    dragStartY = lp.Y;
+                    dragStartScroll = scrollY;
+                    Invalidate();
+                }
+                else ScrollTo(scrollY + (lp.Y < thumb.Y ? -1f : 1f) * (ListRect.Height - RowH / 2f)); // une page
+                return;
+            }
+            pressed = hit;
             if (pressed != null)
             {
                 pressed.Pressed = true;
@@ -426,6 +742,13 @@ namespace MindnightModsLauncher
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if (dragging)
+            {
+                dragging = false;
+                UpdateHover(e.Location);
+                Invalidate();
+                return;
+            }
             if (pressed == null) return;
             var w = pressed;
             w.Pressed = false;
@@ -455,27 +778,34 @@ namespace MindnightModsLauncher
         private void OnProgress(string label, float fraction) =>
             SetStatus(label + (fraction >= 0 ? $" {(int)(fraction * 100)}%" : "..."), Pixel.TextGray, fraction >= 0 ? fraction : 0f);
 
-        private void RunStartup()
+        /// <summary>Travail en arriere-plan : boutons bloques (celui concerne affiche "PLEASE WAIT..."), erreur dans le statut.</summary>
+        private void RunBusy(BusyKind kind, Action work, string errorPrefix = "Error: ")
         {
             busy = true;
+            busyKind = kind;
             Invalidate();
             Task.Run(() =>
             {
                 try
                 {
-                    Startup();
+                    work();
                 }
                 catch (Exception ex)
                 {
-                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
+                    SetStatus(errorPrefix + ex.Message, Pixel.Hacker);
                 }
                 finally
                 {
-                    busy = false;
-                    BeginInvoke(new Action(Invalidate));
+                    if (!launching)
+                    {
+                        busy = false;
+                        BeginInvoke(new Action(Invalidate));
+                    }
                 }
             });
         }
+
+        private void RunStartup() => RunBusy(BusyKind.Other, Startup);
 
         private void Startup()
         {
@@ -487,35 +817,33 @@ namespace MindnightModsLauncher
                 SetStatus("MINDNIGHT not found. Click [change] to pick the game folder.", Pixel.Warn);
                 return;
             }
-            modsEnabled = !Updater.Uninstalled && (Updater.ModsEnabled(gameDir) || !Updater.BepInExInstalled(gameDir));
             if (!Updater.IsGameRunning())
             {
-                // Case principale et cases des mods synchronisees : mods coupes = toutes les cases decochees,
-                // et plus aucun mod coche = mods coupes.
+                // Les DLL suivent les cases (le panneau des mods du jeu a pu les changer). Le chargeur de mods n'est pas
+                // touche ici : il reste comme l'a laisse le dernier bouton PLAY utilise (VANILLA ou MODDED).
                 foreach (var m in AllMods())
-                    try { Updater.ApplyModChoice(gameDir, m, modsEnabled && Updater.ModWanted(m)); } catch { }
-                if (modsEnabled && !AnyModWanted() && Updater.BepInExInstalled(gameDir))
-                {
-                    Updater.SetModsEnabled(gameDir, false);
-                    modsEnabled = false;
-                }
+                    try { Updater.ApplyModChoice(gameDir, m, Updater.ModWanted(m)); } catch { }
             }
             RefreshModRows();
 
             ClearStatus();
+            updateProblem = false;
+            SetStatus("Checking for updates...", Pixel.TextGray);
             try
             {
                 manifest = Updater.FetchManifest();
                 checkedForUpdates = true;
+                ClearStatus();
             }
             catch (Exception ex)
             {
                 checkedForUpdates = true;
                 manifest = null;
+                NoteUpdateProblem(UpdateFailure(ex));
                 if (!Updater.IsGameRunning()) try { Updater.CleanupOldFiles(gameDir, null); } catch { }
                 Debug.WriteLine(ex.Message);
-                // GitHub injoignable : le launcher installe la copie du mod qu'il embarque.
-                if (modsEnabled) EnsureMods();
+                // serveur injoignable : le launcher installe la copie du mod qu'il embarque
+                if (UpdateModsAtStartup()) TryEnsureMods();
                 else RefreshModRows();
                 return;
             }
@@ -535,7 +863,45 @@ namespace MindnightModsLauncher
             }
 
             RefreshModRows();
-            if (modsEnabled) EnsureMods();
+            if (UpdateModsAtStartup()) TryEnsureMods();
+        }
+
+        /// <summary>Mise a jour des mods ; un echec n'empeche pas de jouer, il est seulement signale.</summary>
+        private bool TryEnsureMods()
+        {
+            try
+            {
+                EnsureMods();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                NoteUpdateProblem("the update failed: " + UpdateFailure(ex));
+                RefreshModRows();
+                return false;
+            }
+        }
+
+        private static string UpdateFailure(Exception ex) =>
+            ex is System.Net.WebException we && we.Status == System.Net.WebExceptionStatus.Timeout ? "the update server didn't answer in time"
+            : ex is System.Net.WebException ? "the update server can't be reached" : ex.Message;
+
+        private void NoteUpdateProblem(string why)
+        {
+            updateProblem = true;
+            updateProblemText = why;
+            SetStatus("Couldn't update: " + why + ". You can still play modded with the mods you have.", Pixel.Warn);
+        }
+
+        /// <summary>
+        /// Au demarrage, les mods coches sont toujours mis a jour (les mises a jour sont obligatoires), meme apres une partie
+        /// vanilla : le chargeur de mods n'est pas touche, seules les DLL changent. Premier lancement : BepInEx est installe.
+        /// Apres un [uninstall all], rien n'est installe avant le prochain PLAY MODDED.
+        /// </summary>
+        private bool UpdateModsAtStartup()
+        {
+            // mises a jour obligatoires : toujours, meme apres une partie vanilla (le chargeur de mods n'est pas touche)
+            return gameDir != null && !Updater.Uninstalled && AnyModWanted();
         }
 
         /// <summary>
@@ -585,42 +951,38 @@ namespace MindnightModsLauncher
                 }
                 rows.Add(row);
             }
+            bool any = rows.Exists(r => r.Enabled);
             BeginInvoke(new Action(() =>
             {
                 modRows.Clear();
                 modRows.AddRange(rows);
+                anyTicked = any;
                 BuildRowWidgets();
                 Invalidate();
             }));
         }
 
-        /// <summary>Une case a cocher par mod (liste de mods a la carte, meme s'il n'y en a qu'un pour l'instant).</summary>
+        /// <summary>Une case a cocher par mod, dans la liste qui defile.</summary>
         private void BuildRowWidgets()
         {
             foreach (var w in rowWidgets) widgets.Remove(w);
             rowWidgets.Clear();
-            float y = 214;
             foreach (var r in modRows)
             {
                 var row = r;
                 var w = new Widget
                 {
-                    Rect = new RectangleF(576, y, 330, 34),
+                    Clip = ListRect,
                     Click = () => ToggleMod(row.Entry),
                     Enabled = () => !busy && gameDir != null,
                     Tip = () => RowTip(row),
-                    Draw = (g, wd) =>
-                    {
-                        var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
-                        Pixel.Pattern(g, row.Enabled ? Pixel.CheckOn : Pixel.CheckOff, pal, wd.Rect.X + 4, wd.Rect.Y + 9, 2);
-                        Color nameColor = wd.Hover ? Color.White : (row.Enabled ? Pixel.Text : Pixel.TextGray);
-                        Pixel.DrawText(g, row.Entry.Name, 30, nameColor, wd.Rect.X + 34, wd.Rect.Y);
-                    },
+                    Draw = (g, wd) => DrawModRow(g, wd, row),
                 };
                 rowWidgets.Add(w);
                 widgets.Add(w);
-                y += RowStep;
             }
+            scrollY = Math.Min(scrollY, MaxScroll);
+            LayoutRows();
         }
 
         private IEnumerable<ModEntry> AllMods() => manifest != null && manifest.Mods.Count > 0 ? (IEnumerable<ModEntry>)manifest.Mods : KnownMods.All;
@@ -638,9 +1000,11 @@ namespace MindnightModsLauncher
                 : "Notes and tags on players, hammer, country flags, chat tools, game timer, offline test game...";
             string where = gameDir != null ? " Installed in BepInEx/plugins/" + (row.Entry.Folder ?? row.Entry.Id) + "." : "";
             string state = !row.Enabled ? " Unticked: not loaded. Tick to install and load it."
-                : row.Installed == null ? " Ticked but not installed yet: click PLAY to install it."
+                : row.Installed == null ? " Ticked but not installed yet: PLAY MODDED installs it."
                 : " Untick to stop loading it.";
-            return what + (row.Installed != null ? where : "") + state;
+            // nouveautes en entier (la ligne de la liste peut etre raccourcie)
+            string news = row.Note != null && row.Note.StartsWith("New: ") ? " " + row.Note : "";
+            return what + (row.Installed != null ? where : "") + state + news;
         }
 
         private void ToggleMod(ModEntry mod)
@@ -650,35 +1014,19 @@ namespace MindnightModsLauncher
                 SetStatus("Close MINDNIGHT to change the mods.", Pixel.Warn);
                 return;
             }
-            busy = true;
-            Invalidate();
             bool target = !Updater.ModWanted(mod);
-            Task.Run(() =>
+            RunBusy(BusyKind.Other, () =>
             {
-                try
+                Updater.ApplyModChoice(gameDir, mod, target);
+                if (target)
                 {
-                    Updater.ApplyModChoice(gameDir, mod, target);
-                    if (target) Updater.ClearUninstalled();
-                    bool any = AnyModWanted();
-                    if (any != modsEnabled)
-                    {
-                        if (any && !Updater.BepInExInstalled(gameDir)) EnsureMods();
-                        Updater.SetModsEnabled(gameDir, any);
-                        modsEnabled = any;
-                    }
-                    if (target) EnsureMods();
-                    else RefreshModRows();
-                    ClearStatus();
+                    // Coche : installe tout de suite (BepInEx compris s'il manque). Le chargeur de mods n'est pas
+                    // touche : c'est le bouton PLAY choisi qui decide.
+                    Updater.ClearUninstalled();
+                    EnsureMods();
                 }
-                catch (Exception ex)
-                {
-                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
-                }
-                finally
-                {
-                    busy = false;
-                    BeginInvoke(new Action(Invalidate));
-                }
+                else RefreshModRows();
+                ClearStatus();
             });
         }
 
@@ -695,7 +1043,7 @@ namespace MindnightModsLauncher
             }
             if (manifest == null)
             {
-                int installed = Updater.InstallBundled(gameDir, OnProgress);
+                Updater.InstallBundled(gameDir, OnProgress);
                 RefreshModRows();
                 ClearStatus();
                 return;
@@ -705,7 +1053,7 @@ namespace MindnightModsLauncher
                 Updater.InstallBepInEx(gameDir, manifest, OnProgress);
                 Updater.SetModsEnabled(gameDir, true);
             }
-            int updated = Updater.RemoveObsolete(gameDir, manifest);
+            Updater.RemoveObsolete(gameDir, manifest);
             Updater.CleanupOldFiles(gameDir, manifest);
             var updatedFrom = new Dictionary<string, string>();
             foreach (var m in manifest.Mods)
@@ -713,47 +1061,9 @@ namespace MindnightModsLauncher
                 if (!Updater.ModWanted(m) || Updater.ModUpToDate(gameDir, m)) continue;
                 updatedFrom[m.Id] = Updater.InstalledModVersion(gameDir, m);
                 Updater.InstallMod(gameDir, manifest, m, OnProgress);
-                updated++;
             }
             RefreshModRows(updatedFrom);
             ClearStatus();
-        }
-
-        private void ToggleMods()
-        {
-            busy = true;
-            bool target = !modsEnabled;
-            Task.Run(() =>
-            {
-                try
-                {
-                    // MODS ENABLED coche ou decoche tous les mods
-                    foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, target);
-                    if (target)
-                    {
-                        Updater.ClearUninstalled();
-                        EnsureMods();
-                        Updater.SetModsEnabled(gameDir, true);
-                        ClearStatus();
-                    }
-                    else
-                    {
-                        Updater.SetModsEnabled(gameDir, false);
-                        ClearStatus();
-                    }
-                    modsEnabled = target;
-                    RefreshModRows();
-                }
-                catch (Exception ex)
-                {
-                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
-                }
-                finally
-                {
-                    busy = false;
-                    BeginInvoke(new Action(Invalidate));
-                }
-            });
         }
 
         /// <summary>BepInEx absent, ou un mod coche a installer / mettre a jour (release GitHub ou copie embarquee).</summary>
@@ -785,70 +1095,135 @@ namespace MindnightModsLauncher
                 return;
             }
             var answer = MessageBox.Show(this,
-                "Remove BepInEx and all the mods from MINDNIGHT?\n\nThe game goes back to vanilla. Your exported games in Documents are kept. Tick MODS ENABLED later to install everything again.",
+                "Remove BepInEx and all the mods from MINDNIGHT?\n\nThe game goes back to vanilla. Your exported games in Documents are kept. Tick a mod and click PLAY MODDED later to install everything again.",
                 "Uninstall all mods", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
-            busy = true;
-            Invalidate();
-            Task.Run(() =>
+            RunBusy(BusyKind.Other, () =>
             {
-                try
-                {
-                    Updater.UninstallAll(gameDir);
-                    modsEnabled = false;
-                    RefreshModRows();
-                    SetStatus("Everything was uninstalled: MINDNIGHT is vanilla again.", Pixel.Warn);
-                }
-                catch (Exception ex)
-                {
-                    SetStatus("Uninstall failed: " + ex.Message, Pixel.Hacker);
-                }
-                finally
-                {
-                    busy = false;
-                    BeginInvoke(new Action(Invalidate));
-                }
-            });
+                Updater.UninstallAll(gameDir);
+                RefreshModRows();
+                SetStatus("Everything was uninstalled: MINDNIGHT is vanilla again.", Pixel.Warn);
+            }, "Uninstall failed: ");
         }
 
-        private void Play()
+        /// <summary>
+        /// Remet les reglages de tous les mods a leurs valeurs par defaut : supprime BepInEx/config/plimpton.mindnight.*.cfg.
+        /// Les donnees des mods (notes, caches, captures) et BepInEx.cfg ne sont pas touches.
+        /// </summary>
+        private void ResetModSettings()
+        {
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("Close MINDNIGHT first to reset the mod settings.", Pixel.Warn);
+                return;
+            }
+            if (Updater.ModSettingsFiles(gameDir).Count == 0)
+            {
+                SetStatus("The mod settings are already the defaults.", Pixel.TextGray);
+                return;
+            }
+            var answer = MessageBox.Show(this,
+                "Reset the settings of every mod to their defaults?\n\nThe mods' settings files (BepInEx\\config\\plimpton.mindnight.*.cfg) are deleted, and each mod writes them again with its default values the next time MINDNIGHT starts.\n\nYour notes and the other mod data are kept.",
+                "Reset mod settings", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+            RunBusy(BusyKind.Other, () =>
+            {
+                if (Updater.IsGameRunning())
+                {
+                    SetStatus("Close MINDNIGHT first to reset the mod settings.", Pixel.Warn);
+                    return;
+                }
+                int n = Updater.ResetModSettings(gameDir);
+                if (n == 0) SetStatus("The mod settings are already the defaults.", Pixel.TextGray);
+                else SetStatus("Mod settings reset: every mod starts with its default settings next time.", Pixel.Agent);
+            }, "Reset failed: ");
+        }
+
+        /// <summary>Joue sans mods : chargeur de mods (doorstop) coupe, rien n'est retire et les cases cochees ne changent pas.</summary>
+        private void PlayVanilla()
         {
             if (Updater.IsGameRunning())
             {
                 SetStatus("MINDNIGHT is already running.", Pixel.Warn);
                 return;
             }
-            busy = true;
-            Invalidate();
-            Task.Run(() =>
+            RunBusy(BusyKind.Vanilla, () =>
             {
-                try
+                if (Updater.BepInExInstalled(gameDir))
                 {
-                    // Derniere verification juste avant de lancer : un mod a pu etre publie entre-temps.
-                    if (modsEnabled)
-                    {
-                        if (manifest != null) try { manifest = Updater.FetchManifest(); } catch { }
-                        EnsureMods();
-                    }
-                    SetStatus("Launching MINDNIGHT...", Pixel.Agent);
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo("steam://rungameid/" + Info.SteamAppId) { UseShellExecute = true });
-                    }
-                    catch
-                    {
-                        Process.Start(new ProcessStartInfo(Path.Combine(gameDir, Info.GameExe)) { UseShellExecute = true, WorkingDirectory = gameDir });
-                    }
-                    System.Threading.Thread.Sleep(2500);
-                    BeginInvoke(new Action(Close));
+                    Updater.SetModsEnabled(gameDir, false);
+                    if (Updater.ModsEnabled(gameDir))
+                        throw new InvalidOperationException("the mod loader can't be turned off (doorstop_config.ini is missing). Use [uninstall all] to play vanilla.");
                 }
-                catch (Exception ex)
-                {
-                    SetStatus("Error: " + ex.Message, Pixel.Hacker);
-                    busy = false;
-                    BeginInvoke(new Action(Invalidate));
-                }
+                LaunchGame("Launching MINDNIGHT without mods...");
             });
+        }
+
+        /// <summary>Joue avec les mods : applique la selection, installe ou met a jour ce qui manque, active le chargeur, lance.</summary>
+        private void PlayModded()
+        {
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("MINDNIGHT is already running.", Pixel.Warn);
+                return;
+            }
+            RunBusy(BusyKind.Modded, () =>
+            {
+                // Derniere verification juste avant de lancer : un mod a pu etre publie entre-temps.
+                updateProblem = false;
+                try { manifest = Updater.FetchManifest(); checkedForUpdates = true; }
+                catch (Exception ex) { manifest = null; NoteUpdateProblem(UpdateFailure(ex)); }
+                if (!AnyModWanted())
+                {
+                    // cases decochees entre-temps (panneau des mods du jeu) : PLAY MODDED disparait
+                    RefreshModRows();
+                    ClearStatus();
+                    return;
+                }
+                Updater.ClearUninstalled();
+                foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, Updater.ModWanted(m));
+                TryEnsureMods();
+                string problem = ModdedProblem();
+                if (problem == null && updateProblem)
+                {
+                    // mods presents mais peut-etre en retard : le joueur choisit (PLAY ANYWAY ou CANCEL)
+                    BeginInvoke(new Action(OpenPopup));
+                    return;
+                }
+                Updater.SetModsEnabled(gameDir, true);
+                if (problem != null)
+                {
+                    SetStatus(problem, Pixel.Hacker);
+                    return;
+                }
+                LaunchGame("Launching MINDNIGHT with mods...");
+            });
+        }
+
+        /// <summary>Ce qui manque encore pour jouer avec les mods apres l'installation (pas de connexion ni de copie embarquee).</summary>
+        private string ModdedProblem()
+        {
+            if (!Updater.BepInExInstalled(gameDir)) return "BepInEx (the mod loader) could not be installed. Check your internet connection and try again.";
+            foreach (var m in AllMods())
+                if (Updater.ModWanted(m) && File.Exists(Updater.ModPath(gameDir, m))) return null;
+            return "The ticked mods could not be installed. Check your internet connection and try again.";
+        }
+
+        /// <summary>Lance le jeu par Steam (sinon directement l'exe), puis ferme le launcher.</summary>
+        private void LaunchGame(string message)
+        {
+            SetStatus(message, Pixel.Agent);
+            try
+            {
+                Process.Start(new ProcessStartInfo("steam://rungameid/" + Info.SteamAppId) { UseShellExecute = true });
+            }
+            catch
+            {
+                Process.Start(new ProcessStartInfo(Path.Combine(gameDir, Info.GameExe)) { UseShellExecute = true, WorkingDirectory = gameDir });
+            }
+            launching = true;
+            System.Threading.Thread.Sleep(2500);
+            BeginInvoke(new Action(Close));
         }
 
         private void ChooseGameDir()

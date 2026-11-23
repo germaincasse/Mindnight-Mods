@@ -128,17 +128,41 @@ namespace MindnightModsLauncher
         private static WebClient Client()
         {
             var wc = new WebClient();
-            wc.Headers[HttpRequestHeader.UserAgent] = "MindnightModsLauncher/" + Info.VersionText;
+            wc.Headers[HttpRequestHeader.UserAgent] = "PlimpMods/" + Info.VersionText;
             return wc;
         }
 
+        /// <summary>Delai maximal de la verification des mises a jour (connexion et lecture).</summary>
+        public const int ManifestTimeoutMs = 10000;
+
+        /// <summary>Lit le manifeste de la derniere version ; abandonne au bout de 10 secondes sans reponse.</summary>
         public static Manifest FetchManifest()
         {
-            using (var wc = Client())
+            var req = WebRequest.Create(Info.ManifestUrl);
+            req.Timeout = ManifestTimeoutMs;
+            if (req is HttpWebRequest http)
             {
-                wc.Encoding = System.Text.Encoding.UTF8;
-                return Manifest.Parse(wc.DownloadString(Info.ManifestUrl));
+                http.UserAgent = "PlimpMods/" + Info.VersionText;
+                http.ReadWriteTimeout = ManifestTimeoutMs;
             }
+            using (var resp = req.GetResponse())
+            using (var reader = new StreamReader(resp.GetResponseStream(), System.Text.Encoding.UTF8))
+                return Manifest.Parse(reader.ReadToEnd());
+        }
+
+        /// <summary>
+        /// Le joueur lance avec des mods peut-etre en retard (mise a jour ratee, avertissement accepte) : Quality Of Life
+        /// ne bloque pas cette partie-la (fichier date, valable quelques minutes).
+        /// </summary>
+        public static void AllowOutdatedLaunch(string gameDir)
+        {
+            try
+            {
+                string dir = Path.Combine(gameDir, "BepInEx", "config", "QualityOfLife");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "outdated-ok.txt"), DateTime.UtcNow.Ticks.ToString());
+            }
+            catch { }
         }
 
         public static string Sha256(string path)
@@ -153,7 +177,7 @@ namespace MindnightModsLauncher
         {
             string tmp = dest + ".download";
             var req = WebRequest.Create(url);
-            if (req is HttpWebRequest http) http.UserAgent = "MindnightModsLauncher/" + Info.VersionText;
+            if (req is HttpWebRequest http) http.UserAgent = "PlimpMods/" + Info.VersionText;
             req.Timeout = 30000;
             using (var resp = req.GetResponse())
             using (var input = resp.GetResponseStream())
@@ -197,9 +221,12 @@ namespace MindnightModsLauncher
             Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
         }
 
+        /// <summary>Noms de produit du launcher : l'actuel et l'ancien (avant PlimpMods 1.6.0).</summary>
+        private static readonly string[] LauncherProductNames = { "PlimpMods", "MINDNIGHT Mods Launcher" };
+
         /// <summary>
-        /// Supprime les anciennes copies du launcher posees a cote de celui-ci (ex. "MindnightModsLauncher (1).exe"
-        /// d'un ancien telechargement, ou l'ancien nom MindnightLauncher.exe), si elles sont plus anciennes.
+        /// Supprime les anciennes copies du launcher posees a cote de celui-ci (ex. "PlimpMods (1).exe" d'un ancien
+        /// telechargement, ou les anciens noms MindnightModsLauncher*.exe et MindnightLauncher.exe), si elles sont plus anciennes.
         /// </summary>
         public static int RemoveOldLaunchers()
         {
@@ -208,7 +235,7 @@ namespace MindnightModsLauncher
             {
                 string self = Path.GetFullPath(ExePath);
                 string dir = Path.GetDirectoryName(self);
-                foreach (var pattern in new[] { "MindnightModsLauncher*.exe", "MindnightLauncher*.exe" })
+                foreach (var pattern in new[] { "PlimpMods*.exe", "MindnightModsLauncher*.exe", "MindnightLauncher*.exe" })
                 {
                     foreach (var f in Directory.GetFiles(dir, pattern))
                     {
@@ -216,7 +243,7 @@ namespace MindnightModsLauncher
                         try
                         {
                             var info = FileVersionInfo.GetVersionInfo(f);
-                            if (info.ProductName != "MINDNIGHT Mods Launcher" && !Path.GetFileName(f).StartsWith("MindnightLauncher", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (Array.IndexOf(LauncherProductNames, info.ProductName) < 0 && !Path.GetFileName(f).StartsWith("MindnightLauncher", StringComparison.OrdinalIgnoreCase)) continue;
                             if (Version.TryParse(info.FileVersion, out var v) && v >= Info.Version) continue; // plus recente : on n'y touche pas
                             File.Delete(f);
                             removed++;
@@ -224,8 +251,9 @@ namespace MindnightModsLauncher
                         catch { } // en cours d'utilisation ou protegee : tant pis
                     }
                 }
-                foreach (var leftover in Directory.GetFiles(dir, "MindnightModsLauncher*.exe.new"))
-                    try { File.Delete(leftover); removed++; } catch { }
+                foreach (var pattern in new[] { "PlimpMods*.exe.new", "MindnightModsLauncher*.exe.new" })
+                    foreach (var leftover in Directory.GetFiles(dir, pattern))
+                        try { File.Delete(leftover); removed++; } catch { }
             }
             catch { }
             return removed;
@@ -388,6 +416,30 @@ namespace MindnightModsLauncher
             }
             foreach (var m in KnownMods.All) LauncherSettings.Set("ModOff." + m.Id, "1");
             LauncherSettings.Set("Uninstalled", "1");
+        }
+
+        // ------------------------------------------------------------------ reglages des mods
+
+        /// <summary>
+        /// Fichiers de reglages des mods : BepInEx/config/plimpton.mindnight.*.cfg (un par mod qui en a). Ni BepInEx.cfg,
+        /// ni les donnees des mods rangees dans les sous-dossiers (BepInEx/config/QualityOfLife : notes, caches, captures).
+        /// </summary>
+        public static List<string> ModSettingsFiles(string gameDir)
+        {
+            var files = new List<string>();
+            string dir = Path.Combine(gameDir, "BepInEx", "config");
+            if (!Directory.Exists(dir)) return files;
+            foreach (var f in Directory.GetFiles(dir, "plimpton.mindnight.*.cfg", SearchOption.TopDirectoryOnly))
+                if (f.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase)) files.Add(f); // "*.cfg" accepte aussi ".cfgxyz" sous Windows
+            return files;
+        }
+
+        /// <summary>Supprime les reglages des mods : chaque mod les recree avec ses valeurs par defaut au prochain lancement du jeu.</summary>
+        public static int ResetModSettings(string gameDir)
+        {
+            var files = ModSettingsFiles(gameDir);
+            foreach (var f in files) File.Delete(f);
+            return files.Count;
         }
 
         public static bool Uninstalled => LauncherSettings.Get("Uninstalled") == "1";

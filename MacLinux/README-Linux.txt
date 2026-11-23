@@ -1,5 +1,5 @@
-MINDNIGHT Mods for Linux and Steam Deck
-=======================================
+PlimpMods: MINDNIGHT mods for Linux and Steam Deck
+==================================================
 
 Installs BepInEx (the mod loader) and the mods into MINDNIGHT:
   - Quality Of Life : notes and suspicion tags on players, hammer, country flags, chat tools, game timer...
@@ -10,9 +10,9 @@ INSTALL
 -------
 1. Close MINDNIGHT. Close Steam too (Steam > Exit): the launcher can then set the Steam launch option for you.
    On Steam Deck: switch to Desktop Mode first.
-2. Extract this folder anywhere, then double-click "MINDNIGHT Mods Launcher.sh" (choose "Run" / "Execute"
-   if your file manager asks). You can also use "MINDNIGHT Mods Launcher.desktop" (some desktops ask you
-   to allow it first: right-click > Allow Launching).
+2. Extract this folder anywhere, then double-click "PlimpMods.sh" (choose "Run" / "Execute" if your
+   file manager asks). You can also use "PlimpMods.desktop" (some desktops ask you to allow it first:
+   right-click > Allow Launching).
 3. The launcher shows what is installed and what is missing. Choose "Install / update the mods",
    pick the mods, and it does the rest (BepInEx, mods, Steam launch option).
 4. Start Steam and MINDNIGHT. "Quality Of Life ... loaded" at the bottom of the main menu means it works.
@@ -35,7 +35,7 @@ SOMETHING DOESN'T WORK?
 -----------------------
 - Open the launcher again: every line marked [--] says what to do.
 - Terminal version (same steps, with details):   bash files/install.sh
-- Nothing happens on double-click: run   chmod +x "MINDNIGHT Mods Launcher.sh"   then try again,
+- Nothing happens on double-click: run   chmod +x PlimpMods.sh   then try again,
   or use the terminal version.
 - BepInEx writes a log in <your MINDNIGHT folder>/BepInEx/LogOutput.log.
 - Steam won't start the game after an uninstall: clear the launch option in Steam.

@@ -45,6 +45,8 @@ namespace QualityOfLife
         public bool Ended;
         public string Result = "";
         public string GlobalNotes = "";
+        public int Bans; // fonctions interdites par l'hote (Tournament), gardees pour une reconnexion
+        public int BanMods; // mods interdits par l'hote
         public List<PlayerData> Players = new List<PlayerData>();
         public List<ChatLineData> Chat = new List<ChatLineData>();
 
@@ -133,6 +135,8 @@ namespace QualityOfLife
                 ["CreatedUtcTicks"] = s.CreatedUtcTicks, ["StartUtcTicks"] = s.StartUtcTicks, ["StartApprox"] = s.StartApprox,
                 ["EndUtcTicks"] = s.EndUtcTicks, ["Ended"] = s.Ended, ["Result"] = s.Result,
                 ["GlobalNotes"] = s.GlobalNotes,
+                ["Bans"] = (long)s.Bans,
+                ["BanMods"] = (long)s.BanMods,
                 ["Players"] = players,
                 ["Chat"] = chat,
             };
@@ -152,6 +156,8 @@ namespace QualityOfLife
                 Ended = MiniJson.Bool(o, "Ended"),
                 Result = MiniJson.Str(o, "Result"),
                 GlobalNotes = MiniJson.Str(o, "GlobalNotes"),
+                Bans = (int)MiniJson.Long(o, "Bans"),
+                BanMods = (int)MiniJson.Long(o, "BanMods"),
             };
             foreach (var item in MiniJson.List(o, "Players"))
             {

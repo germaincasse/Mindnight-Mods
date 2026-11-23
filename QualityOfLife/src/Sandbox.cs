@@ -68,6 +68,9 @@ namespace QualityOfLife
             && NetworkManager.Instance.CurrentState != NetworkState.InGame;
 
         /// <summary>Lance la partie de test (passer par SandboxDialog pour la confirmation).</summary>
+        /// <summary>Test (commande "sandbox 1") : autorise une partie de 1 a 4 joueurs, hors des regles du jeu.</summary>
+        internal static bool AllowSmall;
+
         public static void Start(int playerCount, string mode = ModeDefault)
         {
             Mode = IsModdedMode(mode) && !SandboxBridge.MoreGamemodesAvailable ? (mode == ModePayload ? ModeMainframe : ModeDefault) : mode;
@@ -78,7 +81,8 @@ namespace QualityOfLife
                 Toast.Show("The offline test game can only be started from the main menu.");
                 return;
             }
-            players = Mathf.Clamp(playerCount, MinPlayers, MaxPlayers);
+            players = Mathf.Clamp(playerCount, AllowSmall ? 1 : MinPlayers, MaxPlayers);
+            AllowSmall = false;
             Active = true;
             ended = false;
             startedAt = Time.time;
@@ -171,11 +175,14 @@ namespace QualityOfLife
                 case 5: return new[] { 2, 3, 2, 3, 3 };
                 case 6: return new[] { 2, 3, 4, 3, 4 };
                 case 7: return new[] { 2, 3, 3, 4, 4 };
-                default: return new[] { 3, 4, 4, 5, 5 };
+                default:
+                    // test a moins de 5 : noeuds de 1 (seul) ou 2 joueurs
+                    if (n < 5) return Enumerable.Repeat(n <= 2 ? 1 : 2, 5).ToArray();
+                    return new[] { 3, 4, 4, 5, 5 };
             }
         }
 
-        private static int HackerCount(int n) => n <= 6 ? 2 : n <= 9 ? 3 : 4;
+        private static int HackerCount(int n) => n < 3 ? 0 : n < 5 ? 1 : n <= 6 ? 2 : n <= 9 ? 3 : 4;
 
         // ------------------------------------------------------------------ deroulement d'une partie simulee
 
@@ -209,7 +216,9 @@ namespace QualityOfLife
         private static int Bot(params int[] exclude)
         {
             var pool = BotSlots().Where(s => !exclude.Contains(s)).ToList();
-            return pool.Count == 0 ? BotSlots().First() : pool[rng.Next(pool.Count)];
+            // sans aucun bot (test a 1 joueur) : le joueur lui-meme, que les messages ignorent
+            if (pool.Count == 0) return BotSlots().Any() ? BotSlots().First() : LocalSlot;
+            return pool[rng.Next(pool.Count)];
         }
 
         private static readonly string[] TalkLines =
@@ -519,7 +528,8 @@ namespace QualityOfLife
             LocalSlot = rng.Next(n);
             var botNames = BotNames.OrderBy(_ => rng.Next()).ToArray();
             int b = 0;
-            for (int i = 0; i < n; i++) names[i] = i == LocalSlot ? LocalName() : botNames[b++ % botNames.Length];
+            // "BOT " devant chaque bot : on ne les confond pas avec de vrais joueurs (captures, chat exporte...)
+            for (int i = 0; i < n; i++) names[i] = i == LocalSlot ? LocalName() : "BOT " + botNames[b++ % botNames.Length];
             int hc = HackerCount(n);
             // Role du joueur : celui choisi dans la fenetre, ou tire comme dans une vraie partie
             localRole = ResolveRole(n, hc);
@@ -583,16 +593,37 @@ namespace QualityOfLife
                 },
                 VoiceChat = false,
             });
+            bool extra = n > 8 && ExtraColors.Ensure();
             for (int i = 0; i < n; i++)
             {
+                // le jeu n'a que 8 couleurs : a 9 et 10 joueurs, on ajoute le blanc et le rouge (ExtraColors). Un skin sans palette pour la
+                // couleur ferait planter l'apparition du joueur, y compris avec les 8 couleurs du jeu : certaines versions
+                // femmes (skin_girlscout) n'ont aucune palette. On tire alors un autre skin, sinon on se rabat sur du sur.
+                int color = extra ? i % ExtraColors.Count : i % 8;
+                bool female = i % 2 == 1;
+                string skin = i == LocalSlot ? LocalSkin() : skins[rng.Next(skins.Count)];
+                if (!ExtraColors.Supports(skin, female, color))
+                {
+                    if (i == LocalSlot)
+                    {
+                        if (ExtraColors.Supports(skin, false, color)) female = false;
+                        else color = i % 8;
+                    }
+                    else
+                    {
+                        var ok = skins.Where(s => ExtraColors.Supports(s, female, color)).ToList();
+                        if (ok.Count > 0) skin = ok[rng.Next(ok.Count)];
+                        else { skin = "skin_default"; female = false; color = i % 8; }
+                    }
+                }
                 Inject(new SpawnPlayerPacket
                 {
                     Slot = i,
-                    Color = i % 8, // le jeu n'a que 8 couleurs de joueurs
+                    Color = color,
                     Username = names[i],
-                    Female = i % 2 == 1,
+                    Female = female,
                     IsLocal = i == LocalSlot,
-                    Skin = i == LocalSlot ? LocalSkin() : skins[rng.Next(skins.Count)],
+                    Skin = skin,
                 });
             }
 
@@ -671,19 +702,11 @@ namespace QualityOfLife
                     }
                     else
                     {
+                        // les bots choisissent leur equipe (ou passent) tout de suite ; une frame pour que l'ecran l'affiche
                         passed = !hammer && Chance(0.12);
                         team = BotTeam(proposer, sizes[node - 1], minHacks[node - 1]);
-                        if (!passed)
-                        {
-                            // selection visible petit a petit, comme un vrai joueur
-                            for (int k = 1; k <= team.Length; k++)
-                            {
-                                yield return Wait(Rand(0.6f, 1.3f));
-                                if (!Alive) yield break;
-                                Inject(new UpdateSelectPacket { Slots = team.Take(k).ToArray(), Submit = false });
-                            }
-                        }
-                        yield return Wait(Rand(1f, 2f));
+                        if (!passed) Inject(new UpdateSelectPacket { Slots = team, Submit = false });
+                        yield return null;
                         if (!Alive) yield break;
                     }
 
@@ -701,18 +724,16 @@ namespace QualityOfLife
                     Inject(new VotePhaseStartPacket { Players = team, Duration = 30000, Proposer = proposer });
                     if (hammer && Chance(0.7)) Banter(HammerLines, Rand(0.5f, 1.5f));
 
+                    // les bots votent tous tout de suite : on n'attend plus que le joueur
                     var votes = new Dictionary<int, bool>();
-                    var order = BotSlots().OrderBy(_ => rng.Next()).ToList();
                     float voteEnd = Time.time + 30f;
-                    foreach (int bot in order)
+                    foreach (int bot in BotSlots())
                     {
-                        yield return Wait(Rand(0.3f, 1.4f));
-                        if (!Alive) yield break;
                         votes[bot] = BotVote(bot, team, hammer);
                         Inject(new VoteMadePacket { Slot = bot });
                     }
                     yield return new WaitUntil(() => !Alive || localVote != 0 || Time.time >= voteEnd);
-                    yield return Wait(1f);
+                    yield return Wait(0.3f);
                     if (!Alive) yield break;
                     votes[LocalSlot] = localVote != 2;
                     bool dirty = team.Any(IsHacker);

@@ -15,6 +15,19 @@ namespace QualityOfLife
         private static readonly Dictionary<int, Image> countBgs = new Dictionary<int, Image>();
         private static readonly Dictionary<int, Button> countButtons = new Dictionary<int, Button>();
         private static readonly Dictionary<string, Image> modeBgs = new Dictionary<string, Image>();
+        private static readonly Dictionary<string, Text> modeLabels = new Dictionary<string, Text>();
+
+        /// <summary>Couleur de chaque mode (comme l'encart GAME MODE et la liste des lobbys custom).</summary>
+        private static Color ModeColor(string m) =>
+            m == Sandbox.ModeBlind ? Theme.Hex("#FF7A7A") : m == Sandbox.ModeMainframe ? Theme.Hex("#FFD84A")
+            : m == Sandbox.ModePayload ? Theme.Hex("#C9A0FF") : m == Sandbox.ModeAlphas ? (Color)AlignArt.AlphaBottom : Color.white;
+
+        // Alphas est encore en test : on le dit ici (pas en partie)
+        private const string Experimental = "(experimental)";
+
+        private static string ModeText(string m) =>
+            m == Sandbox.ModeAlphas ? AlignArt.Gradient(m, AlignArt.AlphaTop, AlignArt.AlphaBottom) + "\n<size=13><color=#8C8C8C>" + Experimental + "</color></size>"
+            : "<color=#" + ColorUtility.ToHtmlStringRGB(ModeColor(m)) + ">" + m + "</color>";
         private static GameObject payloadMode, alphasMode;
         private static Text modeHint;
         private static RectTransform roleRow;
@@ -66,11 +79,23 @@ namespace QualityOfLife
         private static void SelectMode(string m)
         {
             mode = m;
+            // mode choisi : fond teinte de sa couleur et nom en blanc ; les autres : nom dans leur couleur
             foreach (var kv in modeBgs)
-                if (kv.Value != null) kv.Value.color = kv.Key == m ? Theme.Hex("#3DD13D") : Theme.TabIdle;
+            {
+                if (kv.Value == null) continue;
+                bool sel = kv.Key == m;
+                var c = ModeColor(kv.Key);
+                kv.Value.color = sel ? c : Theme.TabIdle;
+                if (modeLabels.TryGetValue(kv.Key, out var label) && label != null)
+                {
+                    label.supportRichText = true;
+                    label.text = sel ? (kv.Key == Sandbox.ModeAlphas ? kv.Key + "\n<size=13>" + Experimental + "</size>" : kv.Key) : ModeText(kv.Key);
+                    label.color = sel ? Theme.Hex("#161616") : Color.white;
+                }
+            }
             if (modeHint != null)
                 modeHint.text = m == Sandbox.ModePayload ? "MAINFRAME + the Payload role. The Scriptie only exists from 7 players."
-                    : m == Sandbox.ModeAlphas ? "DEFAULT where every player is Alpha or Beta, 5 to 7 players."
+                    : m == Sandbox.ModeAlphas ? "Experimental: DEFAULT where every player is Alpha or Beta, 5 to 7 players."
                     : m == Sandbox.ModeMainframe ? "Admin, Nuker and Scriptie roles (Scriptie from 7 players)."
                     : m == Sandbox.ModeBlind ? "The hackers don't know each other." : "The classic MINDNIGHT game.";
             BuildRoles();
@@ -135,6 +160,7 @@ namespace QualityOfLife
             dimBtn.onClick.AddListener(Close);
 
             var panelImg = UIKit.Image(blocker, "Panel", PixelArt.PanelFrame(), Color.white, true);
+            panelImg.gameObject.AddComponent<QolClickSink>(); // un clic dans le cadre ne le ferme pas
             var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 400));
             var vl = panel.gameObject.AddComponent<VerticalLayoutGroup>();
             vl.padding = new RectOffset(32, 32, 24, 24);
@@ -153,7 +179,7 @@ namespace QualityOfLife
             Line(panel, "A fake local game to try " + ModInfo.Name + ". You are disconnected from the MINDNIGHT server while it runs, and reconnected when you leave it. F9 ends the game.", 22, Theme.TextGray, 84);
             Line(panel, "GAME MODE", 26, Theme.White, 30);
             var modes = UIKit.Rect("Modes", panel);
-            modes.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
+            modes.gameObject.AddComponent<LayoutElement>().preferredHeight = 46;
             var ml = modes.gameObject.AddComponent<HorizontalLayoutGroup>();
             ml.spacing = 8;
             ml.childAlignment = TextAnchor.MiddleCenter;
@@ -162,11 +188,13 @@ namespace QualityOfLife
             ml.childForceExpandWidth = true;
             ml.childForceExpandHeight = true;
             modeBgs.Clear();
+            modeLabels.Clear();
             foreach (var m in new[] { Sandbox.ModeDefault, Sandbox.ModeBlind, Sandbox.ModeMainframe, Sandbox.ModePayload, Sandbox.ModeAlphas })
             {
                 string mm = m;
                 var b = UIKit.FlatButton(modes, "Mode_" + m, m, 19, Theme.TabIdle, Theme.White, () => SelectMode(mm));
                 modeBgs[m] = (Image)b.targetGraphic;
+                modeLabels[m] = b.GetComponentInChildren<Text>();
                 if (m == Sandbox.ModePayload) payloadMode = b.gameObject;
                 if (m == Sandbox.ModeAlphas) alphasMode = b.gameObject;
             }
@@ -275,15 +303,16 @@ namespace QualityOfLife
             var title = go.transform.Find("Image/Text")?.GetComponent<Text>();
             if (title != null) title.text = "OFFLINE TEST";
             var info = go.transform.Find("txtInfo")?.GetComponent<Text>();
-            if (info != null) info.text = "Try " + ModInfo.Name + " in a fake local game with 5 to 10 players. You are offline while testing.";
+            if (info != null) info.text = "Play a fake local game against bots, in any game mode and role, to try the mods. You are offline while it runs.";
 
-            var device = go.transform.Find("images/device")?.GetComponent<Image>();
-            if (device != null)
+            // l'illustration copiee de Custom Games (scientifique, lumiere, machine) laisse la place a la notre,
+            // faite de sprites du jeu ; si aucun n'est trouve, on garde celle de Custom Games
+            var images = go.transform.Find("images") as RectTransform;
+            if (images != null)
             {
-                device.sprite = PixelArt.QolIcon();
-                device.preserveAspect = true;
-                device.rectTransform.sizeDelta = PixelArt.QolIconSize * 3f;
-                device.rectTransform.anchoredPosition = new Vector2(120f, 40f);
+                var old = new List<GameObject>();
+                foreach (Transform ch in images) old.Add(ch.gameObject);
+                if (OfflineArt.Build(images)) foreach (var o in old) o.SetActive(false);
             }
             Plugin.Log.LogInfo("Offline test tile added to the play menu.");
         }

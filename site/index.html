@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlimpMods</title>
+<meta name="description" content="Community mods for MINDNIGHT: Quality Of Life and More Gamemodes. Download the PlimpMods launcher for Windows, macOS or Linux.">
+<style>
+@font-face { font-family: "Munro"; src: url("MUNRO.ttf") format("truetype"); font-display: swap; }
+:root {
+  --bg: #141414; --text: #f0f0f0; --gray: #a0a0a0; --dim: #7a7a7a;
+  --panel: rgba(30, 29, 28, 0.9); --edge-light: #505050; --edge-dark: #0c0c0c;
+  --green: #3dd13d; --red: #ed1c25; --cyan: #00bee6; --warn: #e6be28; --kofi: #ff5e5b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: "Munro", ui-monospace, monospace; font-size: 20px; line-height: 1.35;
+  min-height: 100vh; overflow-x: hidden;
+}
+/* Fond : le fond d'ecran officiel du jeu (avec du grain), assombri comme dans le launcher */
+.scene { position: fixed; inset: 0; z-index: -1; background: #141414 url("background.jpg") center / cover no-repeat; }
+.shade { position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(8,8,10,.75), rgba(8,8,10,.35) 55%, rgba(8,8,10,.55)),
+              linear-gradient(transparent 50%, rgba(0,0,0,.75)); }
+
+main { max-width: 1120px; margin: 0 auto; padding: 48px 16px 32px; }
+header h1 { font-size: clamp(56px, 11vw, 112px); line-height: .9; margin: 0; letter-spacing: 2px; font-weight: normal;
+  color: #fff; text-shadow: -5px 0 rgba(237, 28, 37, .8), 5px 0 rgba(0, 190, 230, .8); }
+header .sub { font-size: clamp(22px, 3.4vw, 32px); color: var(--gray); margin: 10px 0 0 4px; letter-spacing: 1px; }
+header .by { color: var(--dim); margin: 2px 0 0 4px; }
+.intro { max-width: 760px; margin: 22px 0 30px 4px; color: #d8d8d8; }
+.intro b { color: #fff; font-weight: normal; }
+
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 900px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 3px solid var(--edge-dark); box-shadow: inset 2px 2px 0 var(--edge-light), inset -2px -2px 0 #000;
+  padding: 18px 18px 20px; display: flex; flex-direction: column; }
+.card h2 { font-size: 34px; font-weight: normal; margin: 0 0 4px; letter-spacing: 1px; }
+.card .what { color: var(--dim); margin: 0 0 14px; font-size: 18px; }
+.card.mine { box-shadow: inset 2px 2px 0 var(--green), inset -2px -2px 0 #0b3d0b; }
+.card .yours { display: none; color: var(--green); font-size: 16px; margin: -2px 0 8px; }
+.card.mine .yours { display: block; }
+
+.btn { display: block; text-align: center; text-decoration: none; font-size: 30px; padding: 12px 10px 10px; margin-bottom: 16px;
+  color: #2e2e2e; background: #d6d6d6; border: 3px solid #0a0a0a;
+  box-shadow: inset 3px 3px 0 #fafafa, inset -3px -3px 0 #828282; }
+.btn:hover { background: #f0f0f0; }
+.btn:active { background: #b4b4b4; box-shadow: inset 3px 3px 0 #828282, inset -3px -3px 0 #fafafa; }
+.btn small { display: block; font-size: 16px; color: #555; margin-top: 2px; }
+.btn:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
+
+ol { margin: 0; padding-left: 26px; color: #dcdcdc; font-size: 18px; }
+ol li { margin: 0 0 8px; }
+ol li::marker { color: var(--green); }
+.note { margin-top: auto; padding-top: 10px; color: var(--dim); font-size: 16px; }
+code { font-family: inherit; color: var(--warn); overflow-wrap: anywhere; }
+
+.mods { margin: 34px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 700px) { .mods { grid-template-columns: minmax(0, 1fr); } }
+.mod { background: rgba(20, 20, 20, .78); border: 2px solid #3c3c3c; padding: 14px 16px; }
+.mod h3 { margin: 0 0 4px; font-size: 26px; font-weight: normal; }
+.mod p { margin: 0; color: var(--gray); font-size: 18px; }
+.mod .v { color: var(--green); font-size: 18px; margin-left: 6px; }
+
+footer { margin-top: 36px; display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; color: var(--dim); font-size: 17px; }
+footer a { color: var(--cyan); text-decoration: none; }
+footer a:hover { color: #fff; }
+.kofi { display: inline-flex; align-items: center; gap: 10px; color: var(--kofi) !important; font-size: 20px; }
+.kofi img { width: 40px; height: auto; transition: transform .15s; }
+.kofi:hover img { transform: translateY(-3px); }
+</style>
+</head>
+<body>
+<div class="scene" aria-hidden="true"><div class="shade"></div></div>
+
+<main>
+  <header>
+    <h1>PLIMPMODS</h1>
+    <p class="sub">MINDNIGHT MODS LAUNCHER</p>
+    <p class="by">community mods by Plimpton</p>
+  </header>
+
+  <p class="intro">The launcher installs <b>BepInEx</b> (the mod loader) and the mods into your MINDNIGHT folder, and keeps
+    everything up to date. Pick your system below.</p>
+
+  <section class="cards">
+    <article class="card" id="windows">
+      <h2>WINDOWS</h2>
+      <p class="yours">Your system</p>
+      <p class="what">PlimpMods launcher {{LAUNCHER_VERSION}}</p>
+      <a class="btn" href="{{LAUNCHER_FILE}}" download>DOWNLOAD<small>{{LAUNCHER_FILE}}</small></a>
+      <ol>
+        <li>Run <code>{{LAUNCHER_FILE}}</code>. Windows may warn you (the launcher isn't signed): click <b>More info</b>, then <b>Run anyway</b>.</li>
+        <li>It finds MINDNIGHT in your Steam libraries and installs BepInEx and the mods.</li>
+        <li>Tick the mods you want, then click <b>PLAY MODDED</b>.</li>
+      </ol>
+      <p class="note">The launcher updates itself and the mods every time you open it. PLAY VANILLA plays without mods.</p>
+    </article>
+
+    <article class="card" id="mac">
+      <h2>MACOS</h2>
+      <p class="yours">Your system</p>
+      <p class="what">PlimpMods app (zip)</p>
+      <a class="btn" href="PlimpMods-macOS-{{TAG}}.zip" download>DOWNLOAD<small>PlimpMods-macOS-{{TAG}}.zip</small></a>
+      <ol>
+        <li>Close MINDNIGHT and Steam (Steam &gt; Exit), so the app can set the Steam launch option.</li>
+        <li>Unzip and double-click <code>PlimpMods</code>. macOS 15+: System Settings &gt; Privacy &amp; Security &gt; <b>Open Anyway</b>. Older: right-click &gt; Open.</li>
+        <li>Choose <b>Install / update the mods</b>, pick the mods, then start MINDNIGHT from Steam.</li>
+      </ol>
+      <p class="note">To update, download the new version here and open it again.</p>
+    </article>
+
+    <article class="card" id="linux">
+      <h2>LINUX / DECK</h2>
+      <p class="yours">Your system</p>
+      <p class="what">Linux and Steam Deck (zip)</p>
+      <a class="btn" href="PlimpMods-Linux-{{TAG}}.zip" download>DOWNLOAD<small>PlimpMods-Linux-{{TAG}}.zip</small></a>
+      <ol>
+        <li>Close MINDNIGHT and Steam (Steam &gt; Exit). On Steam Deck, switch to Desktop Mode.</li>
+        <li>Extract the folder anywhere and double-click <code>PlimpMods.sh</code> (choose Run / Execute if asked).</li>
+        <li>Choose <b>Install / update the mods</b>, pick the mods, then start MINDNIGHT from Steam.</li>
+      </ol>
+      <p class="note">To update, download the new version here and open it again.</p>
+    </article>
+  </section>
+
+  <section class="mods">
+    <div class="mod">
+      <h3>Quality Of Life<span class="v">v{{QOL_VERSION}}</span></h3>
+      <p>Notes and suspicion tags on players, player numbers, hammer, node pips, chat tools, game timer, offline test game, tournament rules...</p>
+    </div>
+    <div class="mod">
+      <h3>More Gamemodes<span class="v">v{{MG_VERSION}}</span></h3>
+      <p>The Payload and Alphas game modes for custom lobbies. Every player of the lobby needs it.</p>
+    </div>
+  </section>
+
+  <footer>
+    <span>Latest release: {{DATE}}. "Quality Of Life ... loaded" at the bottom of the main menu means it works.</span>
+    <a class="kofi" href="https://ko-fi.com/germaincasse"><img src="kofi.png" alt="">buy me a coffee! :)</a>
+    <span>Fan-made mods, not affiliated with the MINDNIGHT developers.</span>
+  </footer>
+</main>
+
+<script>
+  // Met en avant la carte du systeme du visiteur
+  (function () {
+    var ua = (navigator.userAgent || "") + " " + (navigator.platform || "");
+    var id = /Win/i.test(ua) ? "windows" : /Mac|iPhone|iPad/i.test(ua) ? "mac" : /Linux|X11|CrOS/i.test(ua) ? "linux" : null;
+    var card = id && document.getElementById(id);
+    if (card) card.classList.add("mine");
+  })();
+</script>
+</body>
+</html>

@@ -11,6 +11,8 @@ namespace MindnightModsLauncher
         public const string Owner = "germaincasse";
         public const string Repo = "Mindnight-Mods";
         public const string RepoUrl = "https://github.com/" + Owner + "/" + Repo;
+        /// <summary>Page de telechargement (et adresse des mises a jour).</summary>
+        public const string SiteUrl = "https://plimpmods.pages.dev";
         public const string KofiUrl = "https://ko-fi.com/germaincasse";
         public const string SteamAppId = "667870";
         public const string GameExe = "MINDNIGHT.exe";
@@ -19,8 +21,14 @@ namespace MindnightModsLauncher
 
         public static string VersionText => $"{Version.Major}.{Version.Minor}.{Version.Build}";
 
-        /// <summary>Source alternative pour tester sans publier (dossier ou URL contenant manifest.json et les fichiers).</summary>
-        public static readonly string Feed = Environment.GetEnvironmentVariable("MINDNIGHT_MODS_FEED");
+        /// <summary>
+        /// Adresse de publication des mises a jour : un dossier web contenant manifest.json et les fichiers de dist/.
+        /// Vide : les releases GitHub du repo. Meme adresse que UpdateGuard.Feed dans Quality Of Life.
+        /// </summary>
+        public const string DefaultFeed = "https://plimpmods.pages.dev";
+
+        /// <summary>Source des mises a jour (la variable MINDNIGHT_MODS_FEED permet de tester sans publier : dossier ou URL).</summary>
+        public static readonly string Feed = Environment.GetEnvironmentVariable("MINDNIGHT_MODS_FEED") is string env && env.Length > 0 ? env : DefaultFeed;
 
         /// <summary>Vrai juste apres une auto-mise a jour : on ne reverifie pas la version (pas de boucle).</summary>
         public static bool JustUpdated;

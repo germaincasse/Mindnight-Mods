@@ -106,7 +106,7 @@ namespace QualityOfLife
 
     internal static class ExportWriter
     {
-        private static readonly Regex CodedMessage = new Regex(@"^\[(ALPHAS|PAYLOAD)\]\s+[0-9A-Z]{16}$");
+        private static readonly Regex CodedMessage = new Regex(@"^\[(ALPHAS|PAYLOAD|MG|QOL)\]\s+[0-9A-Z]{16}$");
 
         public static string Write()
         {

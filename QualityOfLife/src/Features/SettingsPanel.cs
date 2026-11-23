@@ -31,11 +31,11 @@ namespace QualityOfLife
         private const float SubRowHeight = 30f;
         private const string DefaultHint = "Hover an option to see what it does.";
 
-        // Joueurs a gauche, chat et partie a droite
+        // Joueurs et partie a gauche, chat et divers a droite
         private static readonly string[][] Columns =
         {
-            new[] { Settings.CatPlayers, Settings.CatMisc },
-            new[] { Settings.CatChat, Settings.CatGame },
+            new[] { Settings.CatPlayers, Settings.CatGame },
+            new[] { Settings.CatChat, Settings.CatMisc },
         };
 
         private static RectTransform blocker;
@@ -45,6 +45,10 @@ namespace QualityOfLife
         private static readonly List<Image> rowChecks = new List<Image>();
         private static readonly List<Text> rowValues = new List<Text>();
         private static readonly List<Slider> rowSliders = new List<Slider>();
+        private static readonly List<Text> rowLabels = new List<Text>();
+        private static readonly List<Color> rowLabelColors = new List<Color>();
+        private static readonly List<Selectable> rowInputs = new List<Selectable>();
+        private const string BannedHint = "<color=#ED1C25>Banned by the host for this game</color> (tournament rules of the lobby): turned off and locked until the end of the game. Your own setting comes back after.";
         private static RectTransform gameBox;
         private static readonly List<KeyValuePair<Slider, Func<float>>> soundSliders = new List<KeyValuePair<Slider, Func<float>>>();
         private static bool soundChanged;
@@ -85,10 +89,29 @@ namespace QualityOfLife
             for (int i = 0; i < rowToggles.Count; i++)
             {
                 var t = rowToggles[i];
-                if (t.Entry != null && rowChecks[i] != null) rowChecks[i].sprite = PixelArt.Checkbox(t.Entry.Value);
+                if (t.Entry != null && rowChecks[i] != null) rowChecks[i].sprite = PixelArt.Checkbox(t.Entry.Value && !t.Banned);
                 if (t.Choice != null && rowValues[i] != null) rowValues[i].text = t.IsSlider ? t.Choice.Value + t.Suffix : "< " + t.Choice.Value + t.Suffix + " >";
                 if (t.Choice != null && rowSliders[i] != null) rowSliders[i].SetValueWithoutNotify((t.Choice.Value - t.Min) / (float)Mathf.Max(1, t.Step));
+                ShowBanned(i, t.Banned);
             }
+        }
+
+        /// <summary>Option interdite par l'hote : libelle grise et barre, case ou slider bloque.</summary>
+        private static void ShowBanned(int i, bool banned)
+        {
+            var label = rowLabels[i];
+            if (label == null) return;
+            label.color = banned ? Theme.Hex("#6E6E6E") : rowLabelColors[i];
+            if (rowInputs[i] != null && rowInputs[i].interactable == banned) rowInputs[i].interactable = !banned;
+            var strike = label.transform.Find("Strike");
+            if (strike == null)
+            {
+                if (!banned) return;
+                var img = UIKit.Image(label.transform, "Strike", Theme.GameSprite("whitepixel"), Theme.Hacker);
+                strike = img.rectTransform.Place(new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(-3f, 0f), new Vector2(10f, 3f));
+            }
+            if (banned) ((RectTransform)strike).sizeDelta = new Vector2(label.preferredWidth + 6f, 3f);
+            if (strike.gameObject.activeSelf != banned) strike.gameObject.SetActive(banned);
         }
 
         private static void Build()
@@ -111,7 +134,7 @@ namespace QualityOfLife
             vl.childForceExpandHeight = false;
             panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            AddText(panel, ModInfo.Name, 52, Theme.White, 52);
+            AddText(panel, "Quality of Life mod", 52, Theme.White, 52);
             AddText(panel, "by " + ModInfo.Author + "   v" + ModInfo.Version, 22, Theme.TextGray, 28);
 
             var columns = UIKit.Rect("Columns", panel);
@@ -127,6 +150,9 @@ namespace QualityOfLife
             rowChecks.Clear();
             rowValues.Clear();
             rowSliders.Clear();
+            rowLabels.Clear();
+            rowLabelColors.Clear();
+            rowInputs.Clear();
             foreach (var cats in Columns)
             {
                 var col = UIKit.Rect("Column", columns);
@@ -262,13 +288,25 @@ namespace QualityOfLife
             return t;
         }
 
+        /// <summary>Icone de l'option a cette position ; rend la place qu'elle prend (0 si l'option n'en a pas).</summary>
+        private static float AddIcon(Transform row, FeatureToggle t, float x)
+        {
+            var sprite = OptionIcons.For(t.Key);
+            if (sprite == null) return 0f;
+            var img = UIKit.Image(row, "Icon", sprite, Color.white);
+            img.preserveAspect = true;
+            img.rectTransform.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(OptionIcons.Size, OptionIcons.Size));
+            return OptionIcons.Size + 8f;
+        }
+
         /// <summary>Ligne d'option avec un vrai slider (ex. taille du texte du chat).</summary>
         private static void AddSliderRow(RectTransform parent, FeatureToggle t)
         {
             var row = UIKit.Image(parent, "Row_" + t.Key, Theme.GameSprite("whitepixel"), new Color(1, 1, 1, 0f), true);
             row.gameObject.AddComponent<LayoutElement>().preferredHeight = RowHeight;
+            float labelX = 6f + AddIcon(row.transform, t, 6f);
             var label = UIKit.Text(row.transform, "Label", t.Label.Trim(), 28, Theme.White, TextAnchor.MiddleLeft);
-            label.rectTransform.Stretch(6, 0, 0, 0);
+            label.rectTransform.Stretch(labelX, 0, 0, 0);
             var value = UIKit.Text(row.transform, "Value", "", 26, Theme.Hex("#3DD13D"), TextAnchor.MiddleRight);
             value.rectTransform.Stretch(0, 0, 8, 0);
             int steps = Mathf.Max(1, (t.Max - t.Min) / Mathf.Max(1, t.Step));
@@ -285,12 +323,15 @@ namespace QualityOfLife
             srt.sizeDelta = new Vector2(140f, -14f);
             srt.anchoredPosition = new Vector2(-72f, 0f);
             var hover = row.gameObject.AddComponent<QolHover>();
-            hover.OnEnter = () => { if (hint != null) hint.text = t.Hint; };
+            hover.OnEnter = () => { if (hint != null) hint.text = t.Banned ? BannedHint : t.Hint; };
             hover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
             rowToggles.Add(t);
             rowChecks.Add(null);
             rowValues.Add(value);
             rowSliders.Add(slider);
+            rowLabels.Add(label);
+            rowLabelColors.Add(label.color);
+            rowInputs.Add(slider);
         }
 
         /// <summary>Ligne d'option : case a cocher, ou valeur qui defile au clic ("&lt; 115% &gt;").</summary>
@@ -304,7 +345,9 @@ namespace QualityOfLife
             bool sub = t.Label.StartsWith(" ");
             var row = UIKit.FlatButton(parent, "Row_" + t.Key, null, 0, Color.white, Theme.White, () =>
             {
-                if (t.Entry != null) t.Entry.Value = !t.Entry.Value;
+                if (t.Banned) return;
+                if (t.OnClick != null) t.OnClick();
+                else if (t.Entry != null) t.Entry.Value = !t.Entry.Value;
                 else
                 {
                     int i = Array.IndexOf(t.Values, t.Choice.Value);
@@ -331,21 +374,25 @@ namespace QualityOfLife
             }
             else
             {
-                value = UIKit.Text(row.transform, "Value", "", 26, Theme.Hex("#3DD13D"), TextAnchor.MiddleRight);
+                value = UIKit.Text(row.transform, "Value", t.ActionText ?? "", sub ? 22 : 26, Theme.Hex("#3DD13D"), TextAnchor.MiddleRight);
                 value.rectTransform.Stretch(0, 0, 8, 0);
             }
 
             var label = UIKit.Text(row.transform, "Label", t.Label.Trim(), sub ? 22 : 28, sub ? Theme.TextGray : Theme.White, TextAnchor.MiddleLeft);
-            label.rectTransform.Stretch(t.Entry != null ? indent + 32 : indent, 0, 0, 0);
+            float iconX = t.Entry != null ? indent + 30f : indent;
+            label.rectTransform.Stretch(iconX + AddIcon(row.transform, t, iconX), 0, 0, 0);
 
             var hover = row.gameObject.AddComponent<QolHover>();
-            hover.OnEnter = () => { if (hint != null) hint.text = t.Hint; };
+            hover.OnEnter = () => { if (hint != null) hint.text = t.Banned ? BannedHint : t.Hint; };
             hover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
 
             rowToggles.Add(t);
             rowChecks.Add(check);
             rowValues.Add(value);
             rowSliders.Add(null);
+            rowLabels.Add(label);
+            rowLabelColors.Add(label.color);
+            rowInputs.Add(null);
         }
     }
 

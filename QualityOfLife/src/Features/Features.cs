@@ -11,6 +11,7 @@ namespace QualityOfLife
 
         public static void OnGameInit(PlayManager pm)
         {
+            Safe("tournament", () => Tournament.OnGameInit(pm));
             Safe("players", () => PlayersFeature.Attach(pm));
             Safe("hammer", () => Hammer.Attach(pm));
             Safe("flags", () => CountryFlags.AttachGame(pm));
@@ -43,6 +44,7 @@ namespace QualityOfLife
                 PlayersFeature.Detach();
                 Hammer.Detach();
                 CountryFlags.Detach();
+                Tournament.OnGameExit();
             });
         }
 

@@ -2,7 +2,7 @@
 
 ## What is published here
 
-- `MindnightModsLauncher.exe`: built from `Launcher/` with `tools/make-release.ps1`. It installs BepInEx (downloaded from the official BepInEx GitHub releases) and the mods into the MINDNIGHT folder, checks every download against the SHA-256 in the release's `manifest.json`, and starts the game through Steam.
+- `PlimpMods-x.y.z.exe` (the launcher): built from `Launcher/` with `tools/make-release.ps1`. It installs BepInEx (downloaded from the official BepInEx GitHub releases) and the mods into the MINDNIGHT folder, checks every download against the SHA-256 in the release's `manifest.json`, and starts the game through Steam.
 - `QualityOfLife.dll`: built from `QualityOfLife/`. A client-side BepInEx plugin that only changes what you see in your own game. It sends nothing extra to the game server and shows no hidden information.
 - `MoreGamemodes.dll`: built from `MoreGamemodes/`. A client-side BepInEx plugin that adds game modes for custom lobbies (Payload, Alphas). The mods of the players in the game coordinate through short coded messages in the game chat, sent like any other chat message; it opens no other connection.
 

@@ -165,6 +165,7 @@ namespace QualityOfLife
             dimBtn.onClick.AddListener(Close);
 
             var panelImg = UIKit.Image(blocker, "Panel", PixelArt.PanelFrame(), Color.white, true);
+            panelImg.gameObject.AddComponent<QolClickSink>(); // un clic dans le cadre ne le ferme pas
             var panel = panelImg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(520, 300));
             var vl = panel.gameObject.AddComponent<VerticalLayoutGroup>();
             vl.padding = new RectOffset(28, 28, 20, 22);

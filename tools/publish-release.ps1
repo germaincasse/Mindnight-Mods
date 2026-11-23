@@ -23,16 +23,16 @@ $cred = $proc.StandardOutput.ReadToEnd() -split "`n"
 $proc.WaitForExit()
 $token = (($cred | Where-Object { $_ -like "password=*" }) -replace "^password=", "").Trim()
 if (-not $token) { throw "No GitHub credential found (log in once with git push)." }
-$headers = @{ Authorization = "token $token"; "User-Agent" = "mindnight-mods-release"; Accept = "application/vnd.github+json" }
+$headers = @{ Authorization = "token $token"; "User-Agent" = "plimpmods-release"; Accept = "application/vnd.github+json" }
 
 if (-not $Notes) {
     $list = ($manifest.mods | ForEach-Object { "- $($_.name) $($_.version) by $($_.author): $($_.description)" }) -join "`n"
-    $Notes = "**Windows: download $($manifest.launcher.file)**, run it, tick the mods you want, click PLAY. It installs BepInEx and the mods, and keeps everything up to date. macOS / Linux: download the MindnightMods zip for your system and double-click MINDNIGHT Mods Launcher inside.`n`n" +
-             "- Launcher $($manifest.launcher.version)`n$list`n`n" +
+    $Notes = "**Windows: download $($manifest.launcher.file)**, run it, tick the mods you want, click PLAY. It installs BepInEx and the mods, and keeps everything up to date. macOS / Linux: download the PlimpMods zip for your system and double-click PlimpMods inside.`n`n" +
+             "- PlimpMods launcher $($manifest.launcher.version)`n$list`n`n" +
              "Windows may warn you the first time (unsigned app): More info, then Run anyway."
 }
 
-$body = @{ tag_name = $tag; target_commitish = "main"; name = "MINDNIGHT Mods $tag"; body = $Notes; draft = $false; prerelease = $false } | ConvertTo-Json
+$body = @{ tag_name = $tag; target_commitish = "main"; name = "PlimpMods $tag"; body = $Notes; draft = $false; prerelease = $false } | ConvertTo-Json
 $release = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$repo/releases" -Headers $headers -Body $body -ContentType "application/json"
 "release created: $($release.html_url)"
 

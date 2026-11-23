@@ -1,5 +1,5 @@
-MINDNIGHT Mods for macOS
-========================
+PlimpMods: MINDNIGHT mods for macOS
+===================================
 
 Installs BepInEx (the mod loader) and the mods into MINDNIGHT:
   - Quality Of Life : notes and suspicion tags on players, hammer, country flags, chat tools, game timer...
@@ -9,10 +9,10 @@ Installs BepInEx (the mod loader) and the mods into MINDNIGHT:
 INSTALL
 -------
 1. Close MINDNIGHT. Close Steam too (Steam > Exit): the launcher can then set the Steam launch option for you.
-2. Double-click "MINDNIGHT Mods Launcher".
+2. Double-click "PlimpMods".
    The first time, macOS says it can't check the app (it isn't signed by Apple):
      - macOS 15 and later: System Settings > Privacy & Security, scroll down, "Open Anyway" next to
-       "MINDNIGHT Mods Launcher", then open it again.
+       "PlimpMods", then open it again.
      - older macOS: right-click (or Ctrl-click) the app > Open > Open.
 3. The launcher shows what is installed and what is missing. Choose "Install / update the mods",
    pick the mods, and it does the rest (BepInEx, mods, Steam launch option).
@@ -34,7 +34,7 @@ SOMETHING DOESN'T WORK?
 -----------------------
 - Open the launcher again: every line marked [--] says what to do.
 - Terminal version (same steps, with details):
-      bash "MINDNIGHT Mods Launcher.app/Contents/Resources/install.sh"
+      bash PlimpMods.app/Contents/Resources/install.sh
 - BepInEx writes a log in <your MINDNIGHT folder>/BepInEx/LogOutput.log.
 - Steam won't start the game after an uninstall: clear the launch option in Steam.
 

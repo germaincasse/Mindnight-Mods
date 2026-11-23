@@ -43,6 +43,7 @@ namespace QualityOfLife
         public static void HandleEscape()
         {
             if (!EscapePressed || escConsumedFrame == Time.frameCount || Typing) return;
+            if (UpdateGuard.Blocked) return; // mods en retard : rien d'autre ne s'ouvre
             if (ModsPanel.IsOpen)
             {
                 ConsumeEscape();

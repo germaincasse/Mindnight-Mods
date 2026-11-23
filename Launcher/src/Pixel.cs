@@ -115,6 +115,33 @@ namespace MindnightModsLauncher
             DrawText(g, s, size, c, r.X + (r.Width - sz.Width) / 2f, r.Y + (r.Height - sz.Height) / 2f, shadow);
         }
 
+        /// <summary>Coupe un texte en lignes, mot par mot, qui tiennent dans maxW.</summary>
+        public static List<string> Wrap(Graphics g, string text, float size, float maxW)
+        {
+            var lines = new List<string>();
+            string line = "";
+            foreach (var word in text.Split(' '))
+            {
+                string attempt = line.Length == 0 ? word : line + " " + word;
+                if (line.Length > 0 && Measure(g, attempt, size).Width > maxW) { lines.Add(line); line = word; }
+                else line = attempt;
+            }
+            if (line.Length > 0) lines.Add(line);
+            return lines;
+        }
+
+        /// <summary>Raccourcit un texte trop large pour maxW (il se termine alors par "...").</summary>
+        public static string Ellipsize(Graphics g, string text, float size, float maxW)
+        {
+            if (string.IsNullOrEmpty(text) || Measure(g, text, size).Width <= maxW) return text;
+            for (int n = text.Length - 1; n > 0; n--)
+            {
+                string s = text.Substring(0, n).TrimEnd() + "...";
+                if (Measure(g, s, size).Width <= maxW) return s;
+            }
+            return "...";
+        }
+
         // ------------------------------------------------------------------ motifs
 
         public static readonly string[] KofiCup =

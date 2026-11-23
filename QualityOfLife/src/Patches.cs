@@ -29,7 +29,11 @@ namespace QualityOfLife
     [HarmonyPatch(typeof(GameSession), "OnMatchUpdate")]
     internal static class Patch_MatchUpdate
     {
-        private static void Prefix(MatchUpdatePacket packet) => Features.Safe("replay begin", () => ChatFeature.BeginReplay(packet));
+        private static void Prefix(MatchUpdatePacket packet)
+        {
+            Features.Safe("replay rules", () => Tournament.OnMatchUpdate(packet));
+            Features.Safe("replay begin", () => ChatFeature.BeginReplay(packet));
+        }
 
         private static void Postfix(MatchUpdatePacket packet)
         {
@@ -82,7 +86,15 @@ namespace QualityOfLife
     [HarmonyPatch(typeof(PlayManager), "OnChatReceived")]
     internal static class Patch_ChatReceived
     {
-        private static void Prefix(ReceiveChatPacket chatPacket) => ChatFeature.PendingSlot = chatPacket != null ? chatPacket.Slot : -1;
+        /// <summary>Message code de QoL (regles de tournoi) : lu ici, jamais affiche.</summary>
+        private static bool Prefix(ReceiveChatPacket chatPacket)
+        {
+            bool coded = false;
+            Features.Safe("tournament chat", () => coded = Tournament.OnChat(chatPacket));
+            if (coded) return false;
+            ChatFeature.PendingSlot = chatPacket != null ? chatPacket.Slot : -1;
+            return true;
+        }
 
         private static Exception Finalizer(Exception __exception)
         {

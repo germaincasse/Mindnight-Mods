@@ -42,6 +42,9 @@ namespace MoreGamemodes
         public const float Round2 = 1.5f, Round3 = 2.8f;
 
         private static bool active;
+        // Partie pour laquelle le mode a ete lance : l'etat garde apres la fin (pour une reconnexion) ne doit pas
+        // s'appliquer a la partie suivante, entre le chargement de sa scene et son debut.
+        private static PlayManager startedFor;
         private static string gameKey;
         private static int adminSlot = -1, scriptieSlot = -1, payloadSlot = -1, ackSlot = -1;
         private static bool ackOk, uiShown, gameEnded;
@@ -62,13 +65,16 @@ namespace MoreGamemodes
         private static bool EnoughPlayers(PlayManager pm) => pm.GuysList.Count >= MinPlayers;
 
         /// <summary>Distribution reussie : le Payload a confirme qu'il connait l'Admin et le Scriptie.</summary>
-        public static bool Ready => active && ackSlot >= 0 && ackOk && PlayManager.Instance != null;
+        public static bool Ready => On(PlayManager.Instance) && ackSlot >= 0 && ackOk;
 
         /// <summary>Siege du Payload annonce par l'Admin (-1 tant qu'il n'a pas parle).</summary>
         public static int PayloadSlot => payloadSlot;
 
         /// <summary>Partie Payload en cours (pour PayloadApi).</summary>
-        public static bool IsPayloadGame => active && PlayManager.Instance != null;
+        public static bool IsPayloadGame => On(PlayManager.Instance);
+
+        /// <summary>Mode Payload lance pour cette partie-la (pas pour une partie precedente).</summary>
+        private static bool On(PlayManager pm) => active && pm != null && pm == startedFor;
 
         internal static string KeyOf(PlayManager pm) =>
             pm.GameSession.Map + "|" + string.Join("|", pm.GuysList.OrderBy(g => g.Slot).Select(g => g.Slot + ":" + g.Username).ToArray());
@@ -88,16 +94,14 @@ namespace MoreGamemodes
             }
             string key = KeyOf(pm);
             uiShown = false;
-            if (active && key == gameKey)
+            if (active && key == gameKey && !gameEnded)
             {
-                // Reconnexion a la meme partie : on garde ce qui a deja ete echange, sans rien renvoyer.
+                // Reconnexion a la meme partie (pas finie) : on garde ce qui a deja ete echange, sans rien renvoyer.
+                startedFor = pm;
                 ShowUi();
                 return;
             }
-            active = true;
-            gameKey = key;
-            chosenPayload = -1;
-            gameEnded = false;
+            Begin(pm, key);
             StartExchange(pm);
             if (SandboxBridge.PayloadSelected) Plugin.Instance.StartCoroutine(SandboxBridge.PlayBots(pm));
             Plugin.Log.LogInfo("Payload: Payload game, starting the exchange.");
@@ -108,6 +112,17 @@ namespace MoreGamemodes
             yield return new WaitForSeconds(1.5f);
             if (PlayManager.Instance != pm || pm.localGuy == null || pm.localGuy.Slot != pm.GameSession.FirstPlayer) yield break;
             yield return ChatOut.Send(Prefix + "Payload needs at least " + MinPlayers + " players (no Scriptie below " + MinPlayers + "). This is a regular MAINFRAME game.");
+        }
+
+        /// <summary>Nouvelle partie Payload : on repart de zero (rien de la partie precedente).</summary>
+        private static void Begin(PlayManager pm, string key)
+        {
+            active = true;
+            startedFor = pm;
+            gameKey = key;
+            chosenPayload = -1;
+            gameEnded = false;
+            uiShown = false;
         }
 
         private static void StartExchange(PlayManager pm)
@@ -127,13 +142,9 @@ namespace MoreGamemodes
         private static void Retry()
         {
             var pm = PlayManager.Instance;
-            if (!MainframeCustom(pm) || !EnoughPlayers(pm) || (active && ackOk) || Time.time - lastStart < 8f) return;
-            if (!active)
-            {
-                // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
-                active = true;
-                gameKey = KeyOf(pm);
-            }
+            if (!MainframeCustom(pm) || !EnoughPlayers(pm) || (On(pm) && ackOk) || Time.time - lastStart < 8f) return;
+            // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
+            if (!On(pm)) Begin(pm, KeyOf(pm));
             Plugin.Log.LogInfo("Payload: retrying the distribution.");
             StartExchange(pm);
         }
@@ -191,7 +202,7 @@ namespace MoreGamemodes
             return Prefix + "The Payload role was not handed out correctly (" + why + "). Type " + RetryCommand + " to try again.";
         }
 
-        private static bool Alive(PlayManager pm) => active && PlayManager.Instance == pm && pm != null;
+        private static bool Alive(PlayManager pm) => On(pm) && PlayManager.Instance == pm;
 
         private static float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
 
@@ -206,7 +217,7 @@ namespace MoreGamemodes
                 Retry();
                 return;
             }
-            if (!active || !packet.Message.StartsWith(Prefix)) return;
+            if (!On(PlayManager.Instance) || !packet.Message.StartsWith(Prefix)) return;
             if (!Decode(packet.Message, out var kind, out int data)) return;
             heardFrom.Add(packet.Slot);
             switch (kind)
@@ -230,9 +241,11 @@ namespace MoreGamemodes
         /// <summary>Debut de la fin de partie (avant que le jeu n'affiche les roles) : on ferme aussi l'intro si elle est ouverte.</summary>
         public static void BeforeGameEnd()
         {
+            var pm = PlayManager.Instance;
+            if (!On(pm)) return;
             gameEnded = true;
-            var intro = PlayManager.Instance?.ui?.pnlIntroGood;
-            if (active && intro != null && intro.transform.parent.gameObject.activeSelf) intro.transform.parent.gameObject.SetActive(false);
+            var intro = pm.ui?.pnlIntroGood;
+            if (intro != null && intro.transform.parent.gameObject.activeSelf) intro.transform.parent.gameObject.SetActive(false);
         }
 
         /// <summary>Nom colore pour un texte Unity classique (les noms du jeu contiennent des balises propres a TextMeshPro).</summary>
@@ -241,18 +254,13 @@ namespace MoreGamemodes
         /// <summary>Ecran de fin : le Payload a son icone a la place de celle des agents.</summary>
         public static void OnTeamLogo(Guy g, GuyRole role, bool show)
         {
-            if (!active || !gameEnded || !show || role != GuyRole.Agent || g == null || g.Slot != payloadSlot || g.teamLogo == null) return;
+            if (!IsPayloadGame || !gameEnded || !show || role != GuyRole.Agent || g == null || g.Slot != payloadSlot || g.teamLogo == null) return;
             g.teamLogo.sprite = Icons.Payload();
         }
 
-        /// <summary>Fin de partie : tout le monde voit qui etait le Payload (message local, rien n'est envoye).</summary>
+        /// <summary>Fin de partie : l'icone du Payload remplace celle des agents (OnTeamLogo), pas de message dans le chat.</summary>
         public static void OnGameEnd()
         {
-            var pm = PlayManager.Instance;
-            if (!active || pm == null || pm.ui?.ChatControl == null) return;
-            var payload = Guy(pm, payloadSlot);
-            if (payload == null) ChatOut.System("[PAYLOAD] There was no <color=#1DA61D>Payload</color> this game.");
-            else ChatOut.System($"[PAYLOAD] {PlayerColors.GuyName(payload)} was the <color=#1DA61D>Payload</color> (Admin: {Name(pm, adminSlot)}, Scriptie: {Name(pm, scriptieSlot)}).");
         }
 
         public static void OnExit()
@@ -381,6 +389,7 @@ namespace MoreGamemodes
         {
             Plugin.Safe("payload chat", () => PayloadGame.OnChat(chatPacket));
             Plugin.Safe("alphas chat", () => AlphasGame.OnChat(chatPacket));
+            Plugin.Safe("seat chat", () => SeatMove.OnChat(chatPacket));
             bool hide = false;
             Plugin.Safe("coded chat", () => hide = CodedChat.ShouldHide(chatPacket?.Message));
             return !hide;
