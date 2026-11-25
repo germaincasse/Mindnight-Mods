@@ -17,7 +17,7 @@ namespace QualityOfLife
     /// </summary>
     internal static class TimeLimit
     {
-        private static readonly int[] Presets = { 0, 30, 60, 120, 180 };
+        private static readonly int[] Presets = { 0, 15, 30, 60, 120, 180 };
         private const int DefaultCustom = 90;
         private const string LobbyTip = "Time limit of the games of this lobby, set by the host. Nothing stops the game when the time runs out: the game timer warns everyone who has the mod, and the chat says at the end if the game finished in time.";
 
@@ -119,6 +119,8 @@ namespace QualityOfLife
                 list.captionText.horizontalOverflow = HorizontalWrapMode.Overflow;
             }
             if (list.itemText != null) list.itemText.fontSize = 20;
+            // assez haute pour tout montrer sans defiler (lignes de 36) ; le jeu la reduit si elle est trop grande
+            if (list.template != null) list.template.sizeDelta = new Vector2(list.template.sizeDelta.x, (Presets.Length + 1) * 36f + 4f);
             list.onValueChanged.AddListener(OnPick);
             Size(go, 126f);
             UIKit.Tooltip(go, LobbyTip);
