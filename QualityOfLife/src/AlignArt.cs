@@ -3,7 +3,7 @@ using UnityEngine;
 namespace QualityOfLife
 {
     /// <summary>
-    /// Tags Alpha / Beta (mode Alphas du mod More Gamemodes) : la lettre grecque seule, avec un contour sombre,
+    /// Tags Alpha / Beta (mode Alphas du mod More Game Modes) : la lettre grecque seule, avec un contour sombre,
     /// en degrade (or vers orange pour alpha, bleu clair vers bleu pour beta).
     /// </summary>
     internal static class AlignArt

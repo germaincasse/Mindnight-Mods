@@ -69,8 +69,8 @@ namespace MindnightModsLauncher
 
         private string gameDir;
         private Manifest manifest;
-        /// <summary>Au moins un mod coche (sinon PLAY MODDED laisse la place a un message).</summary>
-        private bool anyTicked = true;
+        /// <summary>Au moins un mod coche (sinon PLAY MODDED laisse la place a un message), et tous les mods coches.</summary>
+        private bool anyTicked = true, allTicked = true;
         private volatile bool busy;
         private BusyKind busyKind;
         /// <summary>Le jeu est lance : le launcher va se fermer, les boutons restent bloques.</summary>
@@ -166,10 +166,20 @@ namespace MindnightModsLauncher
             scrollBar = new Widget { Rect = ScrollRect, Enabled = () => MaxScroll > 0f, Draw = DrawScrollbar };
             widgets.Add(scrollBar);
 
+            // En-tete du panneau : une case qui coche ou decoche tous les mods d'un coup
+            widgets.Add(new Widget
+            {
+                Rect = new RectangleF(ListRect.X, PanelRect.Y + 12, 160, 36),
+                Click = ToggleAllMods,
+                Enabled = () => !busy && gameDir != null && modRows.Count > 0,
+                Tip = () => allTicked ? "Every mod is on. Click to untick them all." : "Click to tick every mod: they are installed and loaded.",
+                Draw = DrawAllMods,
+            });
+
             // Pied du panneau des mods : remise a zero des reglages (a gauche), tout desinstaller (a droite)
             float linkY = PanelRect.Bottom - 30;
             widgets.Add(LinkWidget(PanelRect.X + 20, linkY, false, "[reset mod settings]", Pixel.Warn, ResetModSettings,
-                () => "Puts the settings of every mod back to their defaults. Your notes and the other mod data are not erased."));
+                () => "Puts the settings of every mod back to their defaults."));
             widgets.Add(LinkWidget(PanelRect.Right - 20, linkY, true, "[uninstall all]", Pixel.Hacker, UninstallAll,
                 () => "Removes BepInEx and every mod from the MINDNIGHT folder. Your exported games in Documents are kept."));
 
@@ -203,6 +213,7 @@ namespace MindnightModsLauncher
             // Fenetre d'avertissement (dessinee par-dessus tout, voir OnPaint)
             widgets.Add(new Widget { Rect = PopupCancelRect, Popup = true, Visible = () => popupOpen, Click = ClosePopup, Draw = (g, w) => DrawPopupButton(g, w, "CANCEL", false) });
             widgets.Add(new Widget { Rect = PopupPlayRect, Popup = true, Visible = () => popupOpen, Click = PlayAnyway, Draw = (g, w) => DrawPopupButton(g, w, "PLAY ANYWAY", true) });
+            widgets.Add(new Widget { Rect = PopupLinkRect, Popup = true, Visible = () => popupOpen, Click = () => OpenUrl(Info.SiteUrl), Draw = (g, w) => Pixel.DrawTextCentered(g, "plimpmods.pages.dev", 22, w.Hover ? Color.White : Pixel.Link, w.Rect) });
 
             // A la place de PLAY MODDED quand aucun mod n'est coche
             widgets.Add(new Widget { Rect = ModdedRect, Enabled = () => false, Visible = () => !anyTicked, Draw = DrawNoModHint });
@@ -212,7 +223,6 @@ namespace MindnightModsLauncher
             {
                 Rect = new RectangleF(LeftX, 402, 132, 84),
                 Click = () => OpenUrl(Info.KofiUrl),
-                Tip = () => "Like the mods? You can support them on Ko-fi :)",
                 Draw = (g, w) =>
                 {
                     var logo = Pixel.KofiLogo();
@@ -407,6 +417,15 @@ namespace MindnightModsLauncher
             Pixel.Frame(g, th, fill, Color.FromArgb(235, 235, 235), Color.FromArgb(70, 70, 70));
         }
 
+        /// <summary>Case "ALL MODS" : cochee si tous les mods le sont, trait si seulement une partie l'est.</summary>
+        private void DrawAllMods(Graphics g, Widget w)
+        {
+            var pal = new Dictionary<char, Color> { ['b'] = Color.FromArgb(138, 138, 138), ['d'] = Color.FromArgb(26, 26, 26), ['g'] = Pixel.Agent };
+            var rows = allTicked ? Pixel.CheckOn : anyTicked ? Pixel.CheckSome : Pixel.CheckOff;
+            Pixel.Pattern(g, rows, pal, w.Rect.X + 4, w.Rect.Y + 9, 2);
+            Pixel.DrawText(g, "ALL MODS", 30, w.Hover ? Color.White : Pixel.Text, w.Rect.X + 34, w.Rect.Y);
+        }
+
         private void DrawModRow(Graphics g, Widget wd, ModRow row)
         {
             float x = wd.Rect.X, y = wd.Rect.Y;
@@ -481,7 +500,6 @@ namespace MindnightModsLauncher
 
             // Panneau des mods : en-tete, liste (dessinee par les widgets des lignes, decoupee a ListRect), pied
             Pixel.Frame(g, PanelRect, Pixel.Panel, Color.FromArgb(200, 80, 80, 80), Color.FromArgb(200, 12, 12, 12));
-            Pixel.DrawText(g, "MODS", 30, Pixel.Text, PanelRect.X + 20, PanelRect.Y + 12);
             if (manifest != null && !string.IsNullOrEmpty(manifest.Date) && !updateProblem)
             {
                 string rel = "Last release: " + manifest.Date;
@@ -510,8 +528,6 @@ namespace MindnightModsLauncher
                     sy += 21;
                 }
             }
-            // Conseil discret, juste au-dessus des boutons PLAY
-            Pixel.DrawText(g, "Not sure what you're doing? Keep every mod ticked, or none.", 15, Pixel.TextDim, ColX + 2, VanillaRect.Y - 22);
             if (progress >= 0f)
             {
                 var bar = new RectangleF(ColX, sy + 4, ColW, 12);
@@ -536,9 +552,10 @@ namespace MindnightModsLauncher
 
         // ------------------------------------------------------------------ avertissement : mods peut-etre pas a jour
 
-        private static readonly RectangleF PopupRect = new RectangleF((W - 620) / 2f, (H - 300) / 2f, 620, 300);
+        private static readonly RectangleF PopupRect = new RectangleF((W - 620) / 2f, (H - 340) / 2f, 620, 340);
         private static readonly RectangleF PopupCancelRect = new RectangleF(PopupRect.X + 32, PopupRect.Bottom - 86, 250, 58);
         private static readonly RectangleF PopupPlayRect = new RectangleF(PopupRect.Right - 32 - 250, PopupRect.Bottom - 86, 250, 58);
+        private static readonly RectangleF PopupLinkRect = new RectangleF(PopupRect.X + 32, PopupRect.Bottom - 122, PopupRect.Width - 64, 26);
 
         private void DrawPopup(Graphics g)
         {
@@ -547,7 +564,7 @@ namespace MindnightModsLauncher
             Pixel.DrawTextCentered(g, "WARNING", 40, Pixel.Warn, new RectangleF(PopupRect.X, PopupRect.Y + 16, PopupRect.Width, 48));
             string text = "Your mods are probably not up to date (" + updateProblemText + "). "
                 + "Playing with an old version can cause problems: modded game modes out of sync with the other players, missing fixes. "
-                + "Try again later to update them.";
+                + "Try again later, or download the latest version yourself from the website:";
             float y = PopupRect.Y + 76;
             foreach (var line in Pixel.Wrap(g, text, 19, PopupRect.Width - 64))
             {
@@ -845,6 +862,7 @@ namespace MindnightModsLauncher
                 // serveur injoignable : le launcher installe la copie du mod qu'il embarque
                 if (UpdateModsAtStartup()) TryEnsureMods();
                 else RefreshModRows();
+                if (updateProblem) NoteUpdateProblem(updateProblemText); // l'installation de secours efface le statut
                 return;
             }
 
@@ -864,6 +882,7 @@ namespace MindnightModsLauncher
 
             RefreshModRows();
             if (UpdateModsAtStartup()) TryEnsureMods();
+            if (updateProblem) NoteUpdateProblem(updateProblemText);
         }
 
         /// <summary>Mise a jour des mods ; un echec n'empeche pas de jouer, il est seulement signale.</summary>
@@ -890,7 +909,7 @@ namespace MindnightModsLauncher
         {
             updateProblem = true;
             updateProblemText = why;
-            SetStatus("Couldn't update: " + why + ". You can still play modded with the mods you have.", Pixel.Warn);
+            SetStatus("Couldn't update: " + why + ". Play modded anyway, or update yourself: plimpmods.pages.dev", Pixel.Warn);
         }
 
         /// <summary>
@@ -951,12 +970,13 @@ namespace MindnightModsLauncher
                 }
                 rows.Add(row);
             }
-            bool any = rows.Exists(r => r.Enabled);
+            bool any = rows.Exists(r => r.Enabled), all = rows.TrueForAll(r => r.Enabled);
             BeginInvoke(new Action(() =>
             {
                 modRows.Clear();
                 modRows.AddRange(rows);
                 anyTicked = any;
+                allTicked = all;
                 BuildRowWidgets();
                 Invalidate();
             }));
@@ -1022,6 +1042,28 @@ namespace MindnightModsLauncher
                 {
                     // Coche : installe tout de suite (BepInEx compris s'il manque). Le chargeur de mods n'est pas
                     // touche : c'est le bouton PLAY choisi qui decide.
+                    Updater.ClearUninstalled();
+                    EnsureMods();
+                }
+                else RefreshModRows();
+                ClearStatus();
+            });
+        }
+
+        /// <summary>Case "ALL MODS" : coche tout (et installe ce qui manque) ; si tout est deja coche, decoche tout.</summary>
+        private void ToggleAllMods()
+        {
+            if (Updater.IsGameRunning())
+            {
+                SetStatus("Close MINDNIGHT to change the mods.", Pixel.Warn);
+                return;
+            }
+            bool target = !allTicked;
+            RunBusy(BusyKind.Other, () =>
+            {
+                foreach (var m in AllMods()) Updater.ApplyModChoice(gameDir, m, target);
+                if (target)
+                {
                     Updater.ClearUninstalled();
                     EnsureMods();
                 }
@@ -1108,7 +1150,7 @@ namespace MindnightModsLauncher
 
         /// <summary>
         /// Remet les reglages de tous les mods a leurs valeurs par defaut : supprime BepInEx/config/plimpton.mindnight.*.cfg.
-        /// Les donnees des mods (notes, caches, captures) et BepInEx.cfg ne sont pas touches.
+        /// Les autres fichiers des mods (caches, captures) et BepInEx.cfg ne sont pas touches.
         /// </summary>
         private void ResetModSettings()
         {
@@ -1123,7 +1165,7 @@ namespace MindnightModsLauncher
                 return;
             }
             var answer = MessageBox.Show(this,
-                "Reset the settings of every mod to their defaults?\n\nThe mods' settings files (BepInEx\\config\\plimpton.mindnight.*.cfg) are deleted, and each mod writes them again with its default values the next time MINDNIGHT starts.\n\nYour notes and the other mod data are kept.",
+                "Reset the settings of every mod to their defaults?\n\nThe mods' settings files (BepInEx\\config\\plimpton.mindnight.*.cfg) are deleted, and each mod writes them again with its default values the next time MINDNIGHT starts.",
                 "Reset mod settings", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
             RunBusy(BusyKind.Other, () =>

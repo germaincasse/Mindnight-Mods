@@ -3,11 +3,20 @@
 # Usually started by double-clicking "PlimpMods" (windows, no terminal needed).
 # From a terminal:  bash install.sh [--status | --install | --uninstall | --enable | --disable] [--game "<folder>"] [--yes]
 #
-# Everything stays inside the MINDNIGHT folder (and the game's Steam launch option). Nothing is sent anywhere.
+# Everything stays inside the MINDNIGHT folder (and the game's Steam launch option). Nothing is sent anywhere: the
+# launcher only downloads the latest version of itself and of the mods from https://plimpmods.pages.dev.
 
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Dossier du paquet telecharge (BepInEx et mods livres avec) : celui du script, ou celui d'origine quand c'est une
+# version plus recente du script, telechargee depuis le site, qui tourne.
+PKG="${PLIMPMODS_HERE:-$HERE}"
+SITE="https://plimpmods.pages.dev"
+RELEASE_TAG="__TAG__"
+QOL_SHA="__QOL_SHA__"
+MOREGAMEMODES_SHA="__MOREGAMEMODES_SHA__"
+UPDATE_PROBLEM=""
 BEPINEX_VERSION="__BEPINEX_VERSION__"
 QOL_VERSION="__QOL_VERSION__"
 MOREGAMEMODES_VERSION="__MOREGAMEMODES_VERSION__"
@@ -18,8 +27,8 @@ TITLE="PlimpMods"
 
 OS="${MINDNIGHT_MODS_TEST_OS:-$(uname -s)}"   # variable de test seulement
 case "$OS" in
-    Darwin) PLATFORM="macos"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_macos_universal_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.dylib" ;;
-    Linux)  PLATFORM="linux"; BEPINEX_ZIP="$HERE/bepinex/BepInEx_linux_x64_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.so" ;;
+    Darwin) PLATFORM="macos"; BEPINEX_ZIP="$PKG/bepinex/BepInEx_macos_universal_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.dylib" ;;
+    Linux)  PLATFORM="linux"; BEPINEX_ZIP="$PKG/bepinex/BepInEx_linux_x64_${BEPINEX_VERSION}.zip"; DOORSTOP_LIB="libdoorstop.so" ;;
     *) echo "This is for macOS and Linux. On Windows, use PlimpMods-x.y.z.exe."; exit 1 ;;
 esac
 
@@ -99,7 +108,7 @@ ui_menu() {
 
 # ui_mods : choix des mods a installer -> WANT_QOL / WANT_MOREGAMEMODES (1/0) ; retourne 1 si annule
 ui_mods() {
-    local qol="Quality Of Life  (notes, tags, hammer, flags, chat tools)" mgm="More Gamemodes  (Payload and Alphas game modes, every player needs it)" out=""
+    local qol="Quality Of Life  (notes, tags, hammer, flags, chat tools)" mgm="More Game Modes  (Payload and Alphas game modes, every player needs it)" out=""
     WANT_QOL=1; WANT_MOREGAMEMODES=1
     case "$GUI" in
         osascript)
@@ -109,14 +118,14 @@ ui_mods() {
             out="$(zenity --list --checklist --title="$TITLE" --width=600 --height=260 --text="Mods to install:" --column="" --column="Mod" TRUE "$qol" TRUE "$mgm" --separator="|" 2>/dev/null)" || return 1 ;;
         kdialog)
             out="$(kdialog --title "$TITLE" --checklist "Mods to install:" qol "$qol" on mgm "$mgm" on 2>/dev/null)" || return 1
-            out="$(printf '%s' "$out" | sed 's/qol/Quality Of Life/; s/mgm/More Gamemodes/')" ;;
+            out="$(printf '%s' "$out" | sed 's/qol/Quality Of Life/; s/mgm/More Game Modes/')" ;;
         *)
             ui_ask "Install Quality Of Life (notes, tags, hammer, flags, chat tools)?" "yes" "no" || WANT_QOL=0
-            ui_ask "Install More Gamemodes (Payload and Alphas game modes, every player needs it)?" "yes" "no" || WANT_MOREGAMEMODES=0
+            ui_ask "Install More Game Modes (Payload and Alphas game modes, every player needs it)?" "yes" "no" || WANT_MOREGAMEMODES=0
             return 0 ;;
     esac
     printf '%s' "$out" | grep -q "Quality Of Life" || WANT_QOL=0
-    printf '%s' "$out" | grep -q "More Gamemodes" || WANT_MOREGAMEMODES=0
+    printf '%s' "$out" | grep -q "More Game Modes" || WANT_MOREGAMEMODES=0
     return 0
 }
 
@@ -276,6 +285,91 @@ set_script_value() { sed "s|^$2=.*|$2=\"$3\"|" "$1" > "$1.tmp" && mv "$1.tmp" "$
 script_value() { sed -n "s/^$2=\"\(.*\)\"/\1/p" "$1" | head -n 1; }
 mod_version() { [ -f "$1/version.txt" ] && cat "$1/version.txt" || printf '?'; }
 
+# ------------------------------------------------------------------ mises a jour (site plimpmods.pages.dev)
+
+cache_dir() {
+    case "$PLATFORM" in macos) printf '%s' "$HOME/Library/Caches/PlimpMods" ;; *) printf '%s' "${XDG_CACHE_HOME:-$HOME/.cache}/plimpmods" ;; esac
+}
+
+fetch() {   # url fichier : 10 s pour se connecter, 2 min au plus
+    if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 10 --max-time 120 -o "$2" "$1"
+    elif command -v wget >/dev/null 2>&1; then wget -q -T 10 -O "$2" "$1"
+    else return 1; fi
+}
+
+sha256_of() {
+    if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+    elif command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    else printf ''; fi
+}
+
+sha_ok() {   # fichier empreinte : vrai si elle correspond (ou si aucun outil ne sait la calculer)
+    local got; got="$(sha256_of "$1")"
+    [ -z "$got" ] || [ -z "$2" ] || [ "$got" = "$2" ]
+}
+
+# Lanceur toujours a jour : on telecharge le script de la derniere release ; s'il est plus recent, c'est lui qui tourne
+# (avec les fichiers du paquet d'origine). Sans reseau, on continue avec celui-ci.
+self_update() {
+    [ -n "${PLIMPMODS_UPDATED:-}" ] && return 0
+    local dir tag; dir="$(cache_dir)"; mkdir -p "$dir" 2>/dev/null || return 0
+    if ! fetch "$SITE/install.sh" "$dir/install.sh.download"; then
+        rm -f "$dir/install.sh.download"; UPDATE_PROBLEM="the update server can't be reached"; return 0
+    fi
+    tag="$(sed -n 's/^RELEASE_TAG="\(.*\)"/\1/p' "$dir/install.sh.download" | head -n 1)"
+    if [ -z "$tag" ] || [ "$tag" = "$RELEASE_TAG" ]; then rm -f "$dir/install.sh.download"; return 0; fi
+    mv -f "$dir/install.sh.download" "$dir/install.sh" && chmod +x "$dir/install.sh" || return 0
+    export PLIMPMODS_UPDATED=1 PLIMPMODS_HERE="$PKG"
+    exec bash "$dir/install.sh" "$@"
+}
+
+# Chemin d'une DLL de mod verifiee : celle du paquet si c'est la bonne version, sinon telechargee depuis le site.
+mod_file() {   # nom version empreinte
+    local f="$PKG/mods/$1.dll" d
+    if [ -f "$f" ] && [ -n "$3" ] && [ "$(sha256_of "$f")" = "$3" ]; then printf '%s' "$f"; return 0; fi
+    d="$(cache_dir)"; mkdir -p "$d" 2>/dev/null
+    f="$d/$1-$2.dll"
+    if [ -f "$f" ] && sha_ok "$f" "$3"; then printf '%s' "$f"; return 0; fi
+    if fetch "$SITE/$1-$2.dll" "$f.download" && sha_ok "$f.download" "$3"; then mv -f "$f.download" "$f"; printf '%s' "$f"; return 0; fi
+    rm -f "$f.download"
+    # hors ligne : la copie du paquet, meme si ce n'est pas la derniere version
+    [ -f "$PKG/mods/$1.dll" ] && { printf '%s' "$PKG/mods/$1.dll"; return 2; }
+    return 1
+}
+
+install_mod() {   # nom version empreinte : copie la DLL (et sa version) dans le dossier du mod
+    local src rc; src="$(mod_file "$1" "$2" "$3")"; rc=$?
+    [ $rc -eq 1 ] && return 1
+    mkdir -p "$GAME/BepInEx/plugins/$1"
+    cp -f "$src" "$GAME/BepInEx/plugins/$1/$1.dll" || return 1
+    if [ $rc -eq 2 ]; then
+        UPDATE_PROBLEM="$1 v$2 could not be downloaded"; return 2
+    fi
+    printf '%s' "$2" > "$GAME/BepInEx/plugins/$1/version.txt"
+    [ "$PLATFORM" = "macos" ] && xattr -dr com.apple.quarantine "$GAME/BepInEx/plugins/$1" 2>/dev/null
+    return 0
+}
+
+# A chaque ouverture : les mods installes passent a la derniere version (mises a jour obligatoires).
+auto_update_mods() {
+    [ -n "${GAME:-}" ] || return 0
+    game_running && return 0
+    local d="$GAME/BepInEx/plugins" updated=""
+    if [ -f "$d/QualityOfLife/QualityOfLife.dll" ] && [ "$(mod_version "$d/QualityOfLife")" != "$QOL_VERSION" ]; then
+        install_mod QualityOfLife "$QOL_VERSION" "$QOL_SHA" && updated="$updated Quality Of Life v$QOL_VERSION,"
+    fi
+    if [ -f "$d/MoreGamemodes/MoreGamemodes.dll" ] && [ "$(mod_version "$d/MoreGamemodes")" != "$MOREGAMEMODES_VERSION" ]; then
+        install_mod MoreGamemodes "$MOREGAMEMODES_VERSION" "$MOREGAMEMODES_SHA" && updated="$updated More Game Modes v$MOREGAMEMODES_VERSION,"
+    fi
+    [ -n "$updated" ] && ui_notify "Mods updated:${updated%,}"
+    return 0
+}
+
+update_problem_text() {
+    [ -n "$UPDATE_PROBLEM" ] || return 0
+    printf 'Could not update: %s. You can still play with the mods you have, or download the latest version yourself: %s' "$UPDATE_PROBLEM" "$SITE"
+}
+
 # ------------------------------------------------------------------ diagnostic
 
 # STATUS : texte (une ligne par point), PROBLEMS : nombre de choses a regler
@@ -298,11 +392,11 @@ build_status() {
         [ "$(mod_version "$d/QualityOfLife")" != "$QOL_VERSION" ] && add_tip "This package has v$QOL_VERSION: 'Install / update' updates it."
     else STATUS="$STATUS[  ]  Quality Of Life is not installed (this package: v$QOL_VERSION)."$'\n'; fi
     if [ -f "$d/MoreGamemodes/MoreGamemodes.dll" ]; then
-        add_ok "More Gamemodes v$(mod_version "$d/MoreGamemodes") installed."
+        add_ok "More Game Modes v$(mod_version "$d/MoreGamemodes") installed."
         [ "$(mod_version "$d/MoreGamemodes")" != "$MOREGAMEMODES_VERSION" ] && add_tip "This package has v$MOREGAMEMODES_VERSION: 'Install / update' updates it."
-    else STATUS="$STATUS[  ]  More Gamemodes is not installed (optional, this package: v$MOREGAMEMODES_VERSION)."$'\n'; fi
-    if [ -d "$d/Payload" ]; then   # ancien nom de More Gamemodes
-        add_bad "The old Payload mod (now part of More Gamemodes) is still installed."; add_tip "'Install / update' removes it."
+    else STATUS="$STATUS[  ]  More Game Modes is not installed (optional, this package: v$MOREGAMEMODES_VERSION)."$'\n'; fi
+    if [ -d "$d/Payload" ]; then   # ancien nom de More Game Modes
+        add_bad "The old Payload mod (now part of More Game Modes) is still installed."; add_tip "'Install / update' removes it."
     fi
     if launch_option_set; then add_ok "Steam launch option is set: Steam starts the game with the mods."
     else add_bad "Steam launch option is not set: without it the mods do NOT load."; add_tip "'Install / update' sets it for you (Steam must be closed)."; fi
@@ -338,7 +432,12 @@ $opt"
 
 install_mods() {
     game_running && die "MINDNIGHT is running: close it, then start the launcher again."
-    [ -f "$BEPINEX_ZIP" ] || die "Some files of the package are missing ($(basename "$BEPINEX_ZIP")). Download the package again and keep its folders together."
+    if [ ! -f "$BEPINEX_ZIP" ]; then
+        # version plus recente du lanceur : BepInEx a pu changer, on le prend sur sa page officielle
+        local bz; bz="$(cache_dir)/$(basename "$BEPINEX_ZIP")"
+        if [ -f "$bz" ] || fetch "https://github.com/BepInEx/BepInEx/releases/download/v${BEPINEX_VERSION}/$(basename "$BEPINEX_ZIP")" "$bz"; then BEPINEX_ZIP="$bz"
+        else die "Some files of the package are missing ($(basename "$BEPINEX_ZIP")). Download the latest version from $SITE"; fi
+    fi
     ui_mods || return 0
 
     ui_notify "Installing BepInEx $BEPINEX_VERSION..."
@@ -352,18 +451,18 @@ install_mods() {
 
     mkdir -p "$GAME/BepInEx/plugins"
     rm -rf "$GAME/BepInEx/plugins/Dossier" 2>/dev/null                 # ancien nom de Quality Of Life
-    rm -rf "$GAME/BepInEx/plugins/Payload" 2>/dev/null                 # ancien nom de More Gamemodes
+    rm -rf "$GAME/BepInEx/plugins/Payload" 2>/dev/null                 # ancien nom de More Game Modes
     find "$GAME/BepInEx/plugins" -name "*.download" -delete 2>/dev/null  # restes de telechargements
     local done_list=""
     if [ "$WANT_QOL" = "1" ]; then
-        mkdir -p "$GAME/BepInEx/plugins/QualityOfLife"
-        cp -f "$HERE/mods/QualityOfLife.dll" "$GAME/BepInEx/plugins/QualityOfLife/" && printf '%s' "$QOL_VERSION" > "$GAME/BepInEx/plugins/QualityOfLife/version.txt"
+        install_mod QualityOfLife "$QOL_VERSION" "$QOL_SHA"
+        [ $? -eq 1 ] && die "Quality Of Life v$QOL_VERSION could not be installed. Download the latest version from $SITE"
         done_list="$done_list- Quality Of Life v$QOL_VERSION"$'\n'
     else rm -rf "$GAME/BepInEx/plugins/QualityOfLife"; fi
     if [ "$WANT_MOREGAMEMODES" = "1" ]; then
-        mkdir -p "$GAME/BepInEx/plugins/MoreGamemodes"
-        cp -f "$HERE/mods/MoreGamemodes.dll" "$GAME/BepInEx/plugins/MoreGamemodes/" && printf '%s' "$MOREGAMEMODES_VERSION" > "$GAME/BepInEx/plugins/MoreGamemodes/version.txt"
-        done_list="$done_list- More Gamemodes v$MOREGAMEMODES_VERSION"$'\n'
+        install_mod MoreGamemodes "$MOREGAMEMODES_VERSION" "$MOREGAMEMODES_SHA"
+        [ $? -eq 1 ] && die "More Game Modes v$MOREGAMEMODES_VERSION could not be installed. Download the latest version from $SITE"
+        done_list="$done_list- More Game Modes v$MOREGAMEMODES_VERSION"$'\n'
     else rm -rf "$GAME/BepInEx/plugins/MoreGamemodes"; fi
 
     LAUNCH_MSG=""
@@ -372,13 +471,15 @@ install_mods() {
 ${done_list:-(no mod)}
 $LAUNCH_MSG
 
-Start MINDNIGHT from Steam: 'Quality Of Life ... loaded' at the bottom of the main menu means it works. Problem? Open this launcher again: it shows what is missing."
+Start MINDNIGHT from Steam: 'Quality Of Life ... loaded' at the bottom of the main menu means it works. Problem? Open this launcher again: it shows what is missing.${UPDATE_PROBLEM:+
+
+$(update_problem_text)}"
 }
 
 uninstall_mods() {
     game_running && die "MINDNIGHT is running: close it first."
     ui_ask "Remove BepInEx and every mod from MINDNIGHT? The game goes back to vanilla." "Uninstall" "Cancel" || return 0
-    # tout BepInEx/plugins part avec BepInEx, y compris l'ancien dossier Payload (ancien nom de More Gamemodes)
+    # tout BepInEx/plugins part avec BepInEx, y compris l'ancien dossier Payload (ancien nom de More Game Modes)
     rm -rf "$GAME/BepInEx" "$GAME/run_bepinex.sh" "$GAME/$DOORSTOP_LIB" "$GAME/.doorstop_version" "$GAME/changelog.txt"
     local msg="BepInEx and the mods were removed: MINDNIGHT is vanilla again."
     if write_launch_option ""; then msg="$msg The Steam launch option was cleared too."
@@ -393,6 +494,8 @@ set_enabled() {
 }
 
 # ------------------------------------------------------------------ main
+
+self_update "$@"
 
 ACTION=""; GAME_DIR=""; ASSUME_YES=0; FORCE_TERMINAL=0
 ARGS=("$@")
@@ -433,6 +536,7 @@ if [ -z "$GAME" ] && [ -n "$GUI" ]; then
 fi
 [ -n "$GAME" ] || die "MINDNIGHT not found. Install it with Steam, or give its folder: bash install.sh --game \"/path/to/MINDNIGHT\""
 
+[ "$ACTION" = "status" ] || auto_update_mods
 build_status
 case "$ACTION" in
     status) print_status ;;
@@ -443,8 +547,11 @@ case "$ACTION" in
     *)
         [ -z "$GUI" ] && print_status
         if [ "$PROBLEMS" -eq 0 ]; then header="Everything is ready: start MINDNIGHT from Steam."; else header="Something is not ready yet ($PROBLEMS). 'Install / update' fixes it."; fi
+        [ -n "$UPDATE_PROBLEM" ] && header="$header
+
+$(update_problem_text)"
         if [ -n "$GUI" ]; then
-            menu_text="PlimpMods  -  Quality Of Life v$QOL_VERSION, More Gamemodes v$MOREGAMEMODES_VERSION, BepInEx $BEPINEX_VERSION
+            menu_text="PlimpMods  -  Quality Of Life v$QOL_VERSION, More Game Modes v$MOREGAMEMODES_VERSION, BepInEx $BEPINEX_VERSION
 
 $STATUS
 $header"

@@ -19,7 +19,7 @@ namespace MindnightModsLauncher
 
         public static readonly Version Version = Assembly.GetExecutingAssembly().GetName().Version;
 
-        public static string VersionText => $"{Version.Major}.{Version.Minor}.{Version.Build}";
+        public static string VersionText => Version.Build > 0 ? $"{Version.Major}.{Version.Minor}.{Version.Build}" : $"{Version.Major}.{Version.Minor}";
 
         /// <summary>
         /// Adresse de publication des mises a jour : un dossier web contenant manifest.json et les fichiers de dist/.

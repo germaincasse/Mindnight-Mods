@@ -33,6 +33,7 @@ namespace QualityOfLife
         private static RectTransform roleRow;
         private static readonly Dictionary<string, Image> roleBgs = new Dictionary<string, Image>();
         private static readonly Dictionary<string, Button> roleButtons = new Dictionary<string, Button>();
+        private static readonly Dictionary<string, Text> roleLabels = new Dictionary<string, Text>();
         // role choisi pour chaque mode (RANDOM par defaut)
         private static readonly Dictionary<string, string> roleByMode = new Dictionary<string, string>();
         private static int players = 7;
@@ -110,6 +111,11 @@ namespace QualityOfLife
             return r;
         }
 
+        /// <summary>Roles d'agents en vert, de hackers en rouge (les couleurs du jeu), RANDOM en blanc.</summary>
+        private static Color RoleColor(string r) =>
+            r == Sandbox.RoleAgent || r == Sandbox.RoleAdmin || r == Sandbox.RolePayload ? Theme.Agent
+            : r == Sandbox.RoleHacker || r == Sandbox.RoleNuker || r == Sandbox.RoleScriptie ? Theme.Hacker : Theme.White;
+
         /// <summary>Boutons des roles du mode choisi (RANDOM, AGENT, HACKER, puis ADMIN, NUKER... selon le mode).</summary>
         private static void BuildRoles()
         {
@@ -122,6 +128,7 @@ namespace QualityOfLife
             }
             roleBgs.Clear();
             roleButtons.Clear();
+            roleLabels.Clear();
             foreach (var role in Sandbox.RolesFor(mode))
             {
                 string r = role;
@@ -132,6 +139,7 @@ namespace QualityOfLife
                 });
                 roleBgs[r] = (Image)b.targetGraphic;
                 roleButtons[r] = b;
+                roleLabels[r] = b.GetComponentInChildren<Text>();
                 if (r == Sandbox.RoleRandom) UIKit.Tooltip(b.targetGraphic.gameObject, "Your role is drawn like in a real game.");
                 if (r == Sandbox.RoleScriptie) UIKit.Tooltip(b.targetGraphic.gameObject, "The Scriptie only exists from 7 players.");
             }
@@ -143,9 +151,15 @@ namespace QualityOfLife
             foreach (var kv in roleBgs)
             {
                 if (kv.Value == null) continue;
-                bool allowed = Sandbox.RoleAllowed(mode, kv.Key, players);
-                kv.Value.color = kv.Key == current ? Theme.Hex("#3DD13D") : allowed ? Theme.TabIdle : Theme.Hex("#0E0E0E");
+                bool allowed = Sandbox.RoleAllowed(mode, kv.Key, players), sel = kv.Key == current;
+                var c = RoleColor(kv.Key);
+                // role choisi : fond de sa couleur et nom en blanc ; les autres : nom dans leur couleur
+                kv.Value.color = sel ? (kv.Key == Sandbox.RoleRandom ? Theme.Hex("#3DD13D") : c) : allowed ? Theme.TabIdle : Theme.Hex("#0E0E0E");
                 if (roleButtons.TryGetValue(kv.Key, out var b) && b != null) b.interactable = allowed;
+                if (!roleLabels.TryGetValue(kv.Key, out var label) || label == null) continue;
+                if (sel) c = Theme.White;
+                else if (!allowed) c.a = 0.4f;
+                label.color = c;
             }
         }
 
@@ -268,8 +282,8 @@ namespace QualityOfLife
         private static float notAuthorizedSince = -1f;
 
         /// <summary>
-        /// Ajoute une 3e grande tuile "OFFLINE TEST" au menu qui s'ouvre avec PLAY (a cote de Casual et Custom Games).
-        /// Les deux tuiles existantes glissent un peu a gauche pour laisser la place sans toucher au chat global.
+        /// Petit bouton "Offline test" dans le menu qui s'ouvre avec PLAY, a droite de la tuile Custom Games : celui de
+        /// retour du jeu (BACK TO MENU), copie en plus petit, avec le robot du skin Million-A.I.-re.
         /// </summary>
         public static void InjectPlayMenu()
         {
@@ -278,43 +292,42 @@ namespace QualityOfLife
             var screen = mm.gameModeSelector.transform;
             if (screen.Find("QolOfflineTest") != null) return;
             var custom = screen.Find("CustomGames") as RectTransform;
-            var casual = screen.Find("CasualMode") as RectTransform;
-            if (custom == null || casual == null)
+            var back = screen.Find("btnCancel")?.GetComponent<Button>();
+            if (custom == null || back == null)
             {
-                Plugin.Log.LogWarning("Play menu tiles not found, the offline test game stays in the settings panel.");
+                Plugin.Log.LogWarning("Play menu not found, no offline test button.");
                 return;
             }
 
-            casual.anchoredPosition += new Vector2(-60f, 0f);
-            custom.anchoredPosition += new Vector2(-60f, 0f);
-
-            var go = Object.Instantiate(custom.gameObject, screen, false);
-            go.name = "QolOfflineTest";
-            var rt = (RectTransform)go.transform;
-            rt.anchoredPosition = new Vector2(custom.anchoredPosition.x + custom.sizeDelta.x + 60f, (casual.anchoredPosition.y + custom.anchoredPosition.y) / 2f);
-
-            var bg = go.GetComponent<Image>();
-            if (bg != null) bg.color = Theme.Hex("#1F6F78E6");
-
-            var btn = go.GetComponent<Button>();
-            btn.onClick = new Button.ButtonClickedEvent();
-            btn.onClick.AddListener(SandboxDialog.Open);
-
-            var title = go.transform.Find("Image/Text")?.GetComponent<Text>();
-            if (title != null) title.text = "OFFLINE TEST";
-            var info = go.transform.Find("txtInfo")?.GetComponent<Text>();
-            if (info != null) info.text = "Play a fake local game against bots, in any game mode and role, to try the mods. You are offline while it runs.";
-
-            // l'illustration copiee de Custom Games (scientifique, lumiere, machine) laisse la place a la notre,
-            // faite de sprites du jeu ; si aucun n'est trouve, on garde celle de Custom Games
-            var images = go.transform.Find("images") as RectTransform;
-            if (images != null)
+            var b = MenuButtons.CloneButton(back, screen, "QolOfflineTest", "Offline test", SandboxDialog.Open);
+            var rt = (RectTransform)b.transform;
+            rt.localScale = Vector3.one;
+            // bas du bouton au bas de la tuile
+            rt.Place(new Vector2(0.5f, 0.5f), Vector2.zero, custom.anchoredPosition
+                + new Vector2(custom.sizeDelta.x / 2f + 24f, -custom.sizeDelta.y / 2f), new Vector2(178f, 46f));
+            var txt = b.GetComponentInChildren<Text>(true);
+            if (txt != null)
             {
-                var old = new List<GameObject>();
-                foreach (Transform ch in images) old.Add(ch.gameObject);
-                if (OfflineArt.Build(images)) foreach (var o in old) o.SetActive(false);
+                txt.fontSize = 22;
+                txt.rectTransform.Stretch(40f, 0f, 6f, 0f);
             }
-            Plugin.Log.LogInfo("Offline test tile added to the play menu.");
+            var robot = Robot();
+            if (robot != null)
+            {
+                var icon = UIKit.Image(rt, "Robot", robot, Color.white);
+                icon.rectTransform.Place(new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(26f, 4f), new Vector2(robot.rect.width, robot.rect.height));
+            }
+            UIKit.Tooltip(b.gameObject, "Play a fake local game against bots, in any game mode and role, to try the mods. You are offline while it runs.");
+            Plugin.Log.LogInfo("Offline test button added to the play menu.");
+        }
+
+        /// <summary>Apercu du skin Million-A.I.-re (30 x 51), null si introuvable.</summary>
+        private static Sprite Robot()
+        {
+            const string skin = "skin_millionaire";
+            var items = AccountControl.Instance != null && AccountControl.Instance.SkinDataList != null ? AccountControl.Instance.SkinDataList.Items : null;
+            var data = items?.Find(s => s != null && s.InternalName == skin) as Mindnight.DataAssets.SkinData;
+            return data != null && data.Preview != null ? data.Preview : Theme.GameSprite(skin);
         }
 
         /// <summary>Le menu reste cache tant que le serveur n'a pas authentifie : bouton de secours dans l'overlay.</summary>

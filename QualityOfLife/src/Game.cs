@@ -33,12 +33,16 @@ namespace QualityOfLife
                 numbers[g.Slot] = n > 0 ? ((g.Slot - first) % n + n) % n + 1 : g.Slot + 1;
 
             string key = pm.GameSession.Map + "|" + string.Join("|", guys.OrderBy(g => g.Slot).Select(g => g.Slot + ":" + g.Username).ToArray());
-            var last = Store.LoadLast();
-            Restored = !Sandbox.Active && last != null && last.Key == key && !last.Ended
-                && (DateTime.UtcNow - new DateTime(last.CreatedUtcTicks, DateTimeKind.Utc)).TotalHours < 6;
+            // Notes, opinions, traits : jamais d'une partie a l'autre. On ne reprend un etat que pour une reconnexion a la
+            // MEME partie (le serveur numerote ses parties : le salon vocal porte ce numero, meme sans vocal).
+            string match = Sandbox.Active ? "" : pm.GameSession.VoiceChatChannel ?? "";
+            var last = Sandbox.Active ? null : Store.LoadLast();
+            Restored = last != null && last.IsSameGame(match, key, DateTime.UtcNow);
 
             Store.Current = Restored ? last : new SessionData
             {
+                Offline = Sandbox.Active,
+                MatchId = match,
                 Key = key,
                 Map = pm.GameSession.Map.ToString(),
                 CreatedUtcTicks = DateTime.UtcNow.Ticks,
@@ -104,6 +108,7 @@ namespace QualityOfLife
             Store.SaveNow();
             Features.OnGameExit();
             PM = null;
+            Store.Close();
         }
 
         public static int Number(int slot) => numbers.TryGetValue(slot, out var n) ? n : slot + 1;

@@ -1,0 +1,979 @@
+diff --git a/QualityOfLife/src/Features/Features.cs b/QualityOfLife/src/Features/Features.cs
+index 653c407..f677713 100644
+--- a/QualityOfLife/src/Features/Features.cs
++++ b/QualityOfLife/src/Features/Features.cs
+@@ -22,6 +22,8 @@ namespace QualityOfLife
+             Safe("timer", () => GameTimer.Attach(pm));
+             Safe("time limit", () => TimeLimit.Attach(pm));
+             Safe("game mode", () => GameModeBadge.Attach(pm));
++            Safe("game pause", GamePause.OnGameInit);
++            Safe("pause button", () => PauseBubble.Attach(pm));
+             Safe("pause menu button", () => MenuButtons.InjectPauseMenu(pm)); // utile si MOD PAUSE MENU est desactive
+         }
+ 
+@@ -29,6 +31,7 @@ namespace QualityOfLife
+         {
+             Safe("export", ExportFeature.OnGameEnd);
+             Safe("hammer end", Hammer.OnGameEnd);
++            Safe("pause end", GamePause.OnGameEnd);
+         }
+ 
+         public static void OnGameExit()
+@@ -42,6 +45,7 @@ namespace QualityOfLife
+                 GameTimer.Detach();
+                 TimeLimit.Detach();
+                 GameModeBadge.Detach();
++                GamePause.OnGameExit();
+                 ExportFeature.Detach();
+                 PlayersFeature.Detach();
+                 Hammer.Detach();
+@@ -74,6 +78,7 @@ namespace QualityOfLife
+             Safe("pause menu", PauseMenu.Tick, once: true);
+             Safe("popup tick", NotesPopup.Tick, once: true);
+             Safe("hammer tick", Hammer.Tick, once: true);
++            Safe("pause tick", GamePause.Tick, once: true);
+             Safe("sandbox", Sandbox.Tick, once: true);
+             Safe("sandbox buttons", SandboxButtons.Tick, once: true);
+             Safe("badge", ModBadge.Tick, once: true);
+diff --git b/QualityOfLife/src/Features/GamePause.cs b/QualityOfLife/src/Features/GamePause.cs
+new file mode 100644
+index 0000000..143e70f
+--- /dev/null
++++ b/QualityOfLife/src/Features/GamePause.cs
+@@ -0,0 +1,480 @@
++using System;
++using System.Collections;
++using System.Collections.Generic;
++using System.Linq;
++using HarmonyLib;
++using Mindnight;
++using Mindnight.Packets;
++using Mindnight.Packets.Clientbound;
++using Mindnight.Packets.Serverbound;
++using Mindnight.UI.Chat;
++using UnityEngine;
++
++namespace QualityOfLife
++{
++    /// <summary>
++    /// Pause votee a l'unanimite. Le serveur mene la partie et n'a aucune requete de pause : on se sert des passes, qui ne
++    /// comptent pas dans les 5 propositions d'un noeud et font seulement avancer le proposeur. Pendant la pause, le mod de
++    /// chaque proposeur passe son tour juste avant la fin de son temps : le noeud ne bouge plus. A la reprise, les tours sont
++    /// passes tout de suite jusqu'au joueur qui devait proposer quand la pause a commence : proposeur, hammer et
++    /// compteur sont alors exactement ceux d'avant.
++    ///
++    /// Les votes sont des messages codes invisibles ("[QOL] ..."). Pour que tous les mods changent d'etat au meme message,
++    /// c'est un seul joueur (le premier siege connecte) qui envoie START quand tout le monde a accepte et GO quand tout
++    /// le monde est pret ; chaque mod verifie ce message avant de le suivre.
++    /// </summary>
++    internal static class GamePause
++    {
++        public const byte Kind = 2; // messages codes de QoL (1 : regles de tournoi)
++
++        private enum Op : byte { Ask = 1, Accept = 2, Refuse = 3, Start = 4, Ready = 5, NotReady = 6, Go = 7, End = 8 }
++
++        public enum State { None, Asking, Paused, Resuming }
++
++        // Une demande sans reponse de tout le monde tombe au bout d'une minute ; une pause s'arrete d'elle-meme au bout de 20.
++        private const float AskSeconds = 60f, MaxPauseSeconds = 20f * 60f;
++        // Le tour est passe quand il reste ce temps (le jeu fait un bruit d'horloge sous 10 s), ou tout de suite a la reprise.
++        private const float PassMargin = 13f, ResumePassDelay = 1f;
++        // A la reprise, le joueur dont c'est le tour le garde s'il lui reste au moins ce temps ; sinon on refait un tour complet.
++        private const float KeepTurnSeconds = 25f;
++
++        public static State Current { get; private set; }
++
++        private static byte round;
++        private static int askedBy = -1;
++        private static float askedAt, pausedAt;
++        private static readonly HashSet<int> accepted = new HashSet<int>();
++        private static readonly HashSet<int> ready = new HashSet<int>();
++        /// <summary>Joueur dont c'etait le tour quand la pause a pris effet (-1 : pas encore de proposition depuis).</summary>
++        private static int anchor = -1;
++        /// <summary>Le tour en cours doit etre passe (pause, ou reprise pas encore arrivee au bon joueur).</summary>
++        private static bool passTurn;
++
++        private static int proposer = -1;       // proposeur de la phase en cours, -1 hors phase de proposition
++        private static float turnStart, turnDuration;
++        private static float passAt = -1f;
++        private static bool sendingPass;
++        private static float lastSend = -10f;
++        private static float lastLeaderSend = -10f;
++        private static float effectiveSince = -1f; // debut de la pause effective (chrono de partie arrete)
++
++        public static bool Allowed => !Tournament.IsBanned(Ban.GamePause);
++
++        public static bool CanAsk => Allowed && Current == State.None && Game.Active && !Game.S.Ended && Game.PM.localGuy != null;
++
++        // ------------------------------------------------------------------ cycle de vie
++
++        public static void OnGameInit()
++        {
++            if (!Game.Restored) Reset();
++            proposer = -1;
++            passAt = -1f;
++            PauseBubble.Refresh();
++        }
++
++        public static void OnGameExit()
++        {
++            Reset();
++            PauseBubble.Destroy();
++        }
++
++        private static void Reset()
++        {
++            StopClock();
++            Current = State.None;
++            accepted.Clear();
++            ready.Clear();
++            askedBy = -1;
++            anchor = -1;
++            passTurn = false;
++            passAt = -1f;
++            PauseBubble.Refresh();
++        }
++
++        // ------------------------------------------------------------------ joueurs
++
++        private static int LocalSlot => Game.Active && Game.PM.localGuy != null ? Game.PM.localGuy.Slot : -1;
++
++        public static bool Connected(Guy g) => g != null && (g.Disconnected == null || !g.Disconnected.gameObject.activeSelf);
++
++        private static List<Guy> ConnectedGuys => Game.Active ? Game.PM.GuysList.Where(Connected).OrderBy(g => g.Slot).ToList() : new List<Guy>();
++
++        private static bool IsLeader
++        {
++            get
++            {
++                var first = ConnectedGuys.FirstOrDefault();
++                return first != null && first.Slot == LocalSlot;
++            }
++        }
++
++        private static string Name(int slot)
++        {
++            var g = Game.Active && slot >= 0 && slot < Game.PM.GuyArray.Length ? Game.PM.GuyArray[slot] : null;
++            return g != null ? PlayerColors.GuyName(g) : "?";
++        }
++
++        // ------------------------------------------------------------------ actions du joueur
++
++        public static void Ask()
++        {
++            if (!CanAsk) return;
++            Send(Op.Ask, (byte)UnityEngine.Random.Range(1, 255));
++        }
++
++        public static void Accept()
++        {
++            if (Current == State.Asking && !accepted.Contains(LocalSlot)) Send(Op.Accept, round);
++        }
++
++        /// <summary>Refus, ou annulation par celui qui l'a demandee.</summary>
++        public static void Refuse()
++        {
++            if (Current == State.Asking) Send(Op.Refuse, round);
++        }
++
++        public static void ToggleReady()
++        {
++            if (Current == State.Paused) Send(ready.Contains(LocalSlot) ? Op.NotReady : Op.Ready, round);
++        }
++
++        private static void Send(Op op, byte roundId, byte arg = 0, byte arg2 = 0)
++        {
++            if (Time.unscaledTime - lastSend < 0.6f) return;
++            lastSend = Time.unscaledTime;
++            Plugin.Instance.StartCoroutine(SendCo(Tournament.EncodePause((byte)op, roundId, arg, arg2)));
++        }
++
++        private static IEnumerator SendCo(string message)
++        {
++            var nm = NetworkManager.Instance;
++            if (nm == null || nm.gameSession == null) yield break;
++            while (nm.gameSession != null && Time.time - nm.gameSession.lastChatSend < 0.35f) yield return null;
++            if (nm.gameSession != null) nm.SendChat(message);
++        }
++
++        // ------------------------------------------------------------------ messages recus
++
++        /// <summary>Message code recu. replay : relecture de l'historique a une reconnexion.</summary>
++        public static void OnMessage(int slot, byte op, byte roundId, byte arg, byte arg2, bool replay)
++        {
++            if (!Allowed || slot < 0) return;
++            switch ((Op)op)
++            {
++                case Op.Ask:
++                    if (Current != State.None) return;
++                    round = roundId;
++                    askedBy = slot;
++                    askedAt = Time.unscaledTime;
++                    accepted.Clear();
++                    accepted.Add(slot);
++                    ready.Clear();
++                    Current = State.Asking;
++                    if (!replay) Say(Name(slot) + " asks for a pause.");
++                    break;
++
++                case Op.Accept:
++                    if (Current == State.Asking && roundId == round) accepted.Add(slot);
++                    break;
++
++                case Op.Refuse:
++                    if (Current != State.Asking || roundId != round) return;
++                    if (!replay) Say(slot == askedBy ? Name(slot) + " cancelled the pause request." : Name(slot) + " refused the pause.");
++                    Reset();
++                    break;
++
++                case Op.Start:
++                    if (Current != State.Asking || roundId != round) return;
++                    // on ne suit que si notre accord est la, et celui de tous les joueurs qu'on voit connectes
++                    if (!replay && (!accepted.Contains(LocalSlot) || !ConnectedGuys.All(g => accepted.Contains(g.Slot)))) return;
++                    Current = State.Paused;
++                    pausedAt = Time.unscaledTime;
++                    ready.Clear();
++                    anchor = proposer; // -1 hors phase de proposition : le premier proposeur a venir
++                    passTurn = true;
++                    if (!replay) Say(proposer >= 0 ? "The game is paused." : "Everyone accepted: the pause starts at the next proposal.");
++                    StartClock();
++                    SchedulePass();
++                    break;
++
++                case Op.Ready:
++                    if (Current == State.Paused && roundId == round) ready.Add(slot);
++                    break;
++
++                case Op.NotReady:
++                    if (Current == State.Paused && roundId == round) ready.Remove(slot);
++                    break;
++
++                case Op.Go:
++                    if (Current != State.Paused || roundId != round) return;
++                    bool timeout = Time.unscaledTime - pausedAt > MaxPauseSeconds - 5f;
++                    if (!replay && !timeout && !ready.Contains(LocalSlot)) return;
++                    StopClock();
++                    anchor = arg == 255 ? -1 : arg;
++                    // arg2 : son tour est trop entame, on le passe aussi pour qu'il revienne entier
++                    if (replay || anchor < 0 || (proposer == anchor && arg2 == 0)) Finish(!replay);
++                    else
++                    {
++                        Current = State.Resuming;
++                        passTurn = true;
++                        Say("The game resumes: back to " + Name(anchor) + "'s proposal.");
++                        SchedulePass();
++                    }
++                    break;
++
++                case Op.End: // la pause n'a pas tenu (note dans le chat pour ceux qui se reconnecteront)
++                    if (Current != State.None && roundId == round) Reset();
++                    break;
++            }
++            PauseBubble.Refresh();
++        }
++
++        private static void Finish(bool announce)
++        {
++            if (announce) Say("The game resumes.");
++            Reset();
++        }
++
++        private static void Say(string text)
++        {
++            if (Game.Active && Game.PM.ui != null && Game.PM.ui.ChatControl != null)
++                Game.PM.ui.ChatControl.SystemMessage("<color=#7FC8FF>[PAUSE]</color> " + text);
++        }
++
++        // ------------------------------------------------------------------ deroulement
++
++        public static void OnSelectPhaseStart(SelectPhaseStartPacket packet)
++        {
++            if (packet == null || !Game.Active) return;
++            proposer = packet.Player;
++            turnStart = Time.time;
++            turnDuration = packet.Duration / 1000f;
++            passAt = -1f;
++            if (Current == State.Paused)
++            {
++                if (anchor < 0) anchor = proposer; // la pause prend effet ici
++                passTurn = true;
++                StartClock();
++                SchedulePass();
++            }
++            else if (Current == State.Resuming)
++            {
++                if (proposer == anchor) Finish(true);
++                else
++                {
++                    passTurn = true;
++                    SchedulePass();
++                }
++            }
++            PauseBubble.Refresh();
++        }
++
++        public static void OnSelectPhaseEnd(SelectPhaseEndPacket packet)
++        {
++            proposer = -1;
++            passAt = -1f;
++            if (packet == null || packet.Passed || Current == State.None || Current == State.Asking) return;
++            // quelqu'un a propose une equipe (joueur sans le mod, temps ecoule) : le jeu continue, la pause ne tient plus
++            Say(Name(packet.Proposer) + " proposed a team: the pause is over.");
++            if (IsLeader) LeaderSend(Op.End);
++            Reset();
++        }
++
++        public static void OnOtherPhase()
++        {
++            proposer = -1;
++            passAt = -1f;
++            if (Current == State.Paused) StopClock(); // elle reprendra effet a la prochaine proposition
++            PauseBubble.Refresh();
++        }
++
++        public static void OnGameEnd() => Reset();
++
++        private static void SchedulePass()
++        {
++            passAt = -1f;
++            if (!passTurn || proposer < 0 || proposer != LocalSlot) return;
++            if (Current == State.Paused) passAt = Mathf.Max(Time.time + 1f, turnStart + turnDuration - PassMargin);
++            else if (Current == State.Resuming) passAt = Time.time + ResumePassDelay;
++        }
++
++        public static void Tick()
++        {
++            PauseBubble.Tick();
++            if (Current == State.None || !Game.Active) return;
++            if (!Allowed)
++            {
++                Reset();
++                return;
++            }
++            if (passAt > 0f && Time.time >= passAt)
++            {
++                passAt = -1f;
++                if (proposer == LocalSlot && (Current == State.Paused || Current == State.Resuming)) SendPass();
++            }
++            Lead();
++        }
++
++        private static void SendPass()
++        {
++            if (NetworkManager.Instance == null) return;
++            sendingPass = true;
++            try { NetworkManager.Instance.Send(new UpdateSelectPacket { Submit = true, Pass = true }); }
++            finally { sendingPass = false; }
++        }
++
++        /// <summary>Le premier siege connecte constate l'accord de tous et envoie START ou GO (renvoye si le message se perd).</summary>
++        private static void Lead()
++        {
++            if (Current == State.Asking && askedBy == LocalSlot && Time.unscaledTime - askedAt > AskSeconds)
++            {
++                Refuse(); // sans reponse de tout le monde : la demande tombe
++                return;
++            }
++            if (!IsLeader || Time.unscaledTime - lastLeaderSend < 4f) return;
++            var guys = ConnectedGuys;
++            if (guys.Count == 0) return;
++            if (Current == State.Asking)
++            {
++                // celui qui demandait est parti, ou plus personne ne repond
++                if (Time.unscaledTime - askedAt > AskSeconds + 5f) LeaderSend(Op.Refuse);
++                else if (guys.All(g => accepted.Contains(g.Slot))) LeaderSend(Op.Start);
++            }
++            else if (Current == State.Paused)
++            {
++                bool timeout = Time.unscaledTime - pausedAt > MaxPauseSeconds;
++                if (!timeout && !guys.All(g => ready.Contains(g.Slot))) return;
++                float left = turnStart + turnDuration - Time.time;
++                bool full = proposer >= 0 && proposer == anchor && left < KeepTurnSeconds;
++                LeaderSend(Op.Go, anchor < 0 ? (byte)255 : (byte)anchor, full ? (byte)1 : (byte)0);
++            }
++        }
++
++        private static void LeaderSend(Op op, byte arg = 0, byte arg2 = 0)
++        {
++            lastLeaderSend = Time.unscaledTime;
++            Plugin.Instance.StartCoroutine(SendCo(Tournament.EncodePause((byte)op, round, arg, arg2)));
++        }
++
++        /// <summary>Pendant la pause, aucune proposition ne part : vrai si l'envoi doit etre bloque.</summary>
++        public static bool Intercept(IPacket msg)
++        {
++            if (sendingPass || !(msg is UpdateSelectPacket)) return false;
++            return (Current == State.Paused || Current == State.Resuming) && proposer >= 0 && passTurn;
++        }
++
++        // ------------------------------------------------------------------ chrono de partie
++
++        private static void StartClock()
++        {
++            if (effectiveSince < 0f && proposer >= 0) effectiveSince = Time.unscaledTime;
++        }
++
++        private static void StopClock()
++        {
++            if (effectiveSince < 0f) return;
++            if (Game.S != null)
++            {
++                Game.S.PausedTicks += TimeSpan.FromSeconds(Time.unscaledTime - effectiveSince).Ticks;
++                Store.MarkDirty();
++            }
++            effectiveSince = -1f;
++        }
++
++        /// <summary>Temps de pause de la partie, celui de la pause en cours compris (retire du chrono).</summary>
++        public static long PausedTicks =>
++            (Game.S != null ? Game.S.PausedTicks : 0L) + (effectiveSince >= 0f ? TimeSpan.FromSeconds(Time.unscaledTime - effectiveSince).Ticks : 0L);
++
++        // ------------------------------------------------------------------ bac a sable : les bots acceptent et passent
++
++        private static float nextBot;
++
++        /// <summary>Un bot dont c'est le tour doit-il passer ?</summary>
++        public static bool BotMustPass => (Current == State.Paused || Current == State.Resuming) && passTurn;
++
++        /// <summary>
++        /// Partie de test : apres le joueur, chaque bot accepte puis se dit pret. Si le siege qui decide (le premier) est
++        /// un bot, il envoie START et GO comme le ferait son mod.
++        /// </summary>
++        public static void SandboxTick(int[] bots, Action<int, string> chat)
++        {
++            if (Current == State.None || Current == State.Resuming || Time.unscaledTime < nextBot || !LocalHas) return;
++            nextBot = Time.unscaledTime + UnityEngine.Random.Range(0.4f, 0.9f);
++            var waiting = ConnectedGuys.Where(g => !Has(g.Slot) && bots.Contains(g.Slot)).ToList();
++            if (waiting.Count > 0)
++            {
++                chat(waiting[0].Slot, Tournament.EncodePause((byte)(Current == State.Asking ? Op.Accept : Op.Ready), round, 0, 0));
++                return;
++            }
++            var first = ConnectedGuys.FirstOrDefault();
++            if (first == null || !bots.Contains(first.Slot) || !ConnectedGuys.All(g => Has(g.Slot))) return;
++            if (Current == State.Asking) chat(first.Slot, Tournament.EncodePause((byte)Op.Start, round, 0, 0));
++            else
++            {
++                bool full = proposer >= 0 && proposer == anchor && turnStart + turnDuration - Time.time < KeepTurnSeconds;
++                chat(first.Slot, Tournament.EncodePause((byte)Op.Go, round, anchor < 0 ? (byte)255 : (byte)anchor, full ? (byte)1 : (byte)0));
++            }
++        }
++
++        // ------------------------------------------------------------------ pour la bulle et le bac a sable
++
++        public static int AskedBy => askedBy;
++        public static bool Has(int slot) => Current == State.Asking ? accepted.Contains(slot) : ready.Contains(slot);
++        public static bool LocalHas => Has(LocalSlot);
++        public static bool LocalAsked => askedBy >= 0 && askedBy == LocalSlot;
++        /// <summary>La pause tient vraiment le jeu (phase de proposition, chrono arrete).</summary>
++        public static bool Effective => effectiveSince >= 0f;
++        public static string ElapsedText => GameTimer.Format(TimeSpan.FromSeconds(Mathf.Max(0f, Time.unscaledTime - pausedAt)));
++
++        public static int Done => ConnectedGuys.Count(g => Has(g.Slot));
++        public static int Total => ConnectedGuys.Count;
++
++        /// <summary>Joueurs connectes qui n'ont pas encore repondu, en couleur.</summary>
++        public static string Waiting => string.Join(", ", ConnectedGuys.Where(g => !Has(g.Slot)).Select(Colored).ToArray());
++
++        /// <summary>Joueurs deconnectes, en couleur (vide si aucun) : a leur tour, le serveur peut proposer a leur place.</summary>
++        public static string Missing => Game.Active ? string.Join(", ", Game.PM.GuysList.Where(g => !Connected(g)).Select(Colored).ToArray()) : "";
++
++        public static string AnchorName => Colored(anchor);
++        public static string AskedByName => Colored(askedBy);
++
++        private static string Colored(int slot) => Game.Active && slot >= 0 && slot < Game.PM.GuyArray.Length ? Colored(Game.PM.GuyArray[slot]) : "?";
++
++        /// <summary>Pseudo en couleur pour un Text (celui du jeu contient des balises propres a TextMeshPro).</summary>
++        private static string Colored(Guy g) => g == null ? "?" : $"<color={Game.Hex(g)}>{g.Username.Replace('<', '(')}</color>";
++
++        /// <summary>"X passed the proposal" n'est pas repete dans le chat pendant une pause.</summary>
++        public static bool HideSystemLine(string s) =>
++            (Current == State.Paused || Current == State.Resuming) && s != null && s.EndsWith("passed the proposal");
++    }
++
++    [HarmonyPatch(typeof(ChatControl), nameof(ChatControl.SystemMessage))]
++    internal static class Patch_PauseSystemLine
++    {
++        private static bool Prefix(string s) => !GamePause.HideSystemLine(s);
++    }
++
++    [HarmonyPatch(typeof(PlayManager), "OnSelectPhaseEnd")]
++    internal static class Patch_PauseSelectEnd
++    {
++        private static void Postfix(SelectPhaseEndPacket packet) => Features.Safe("pause select end", () => GamePause.OnSelectPhaseEnd(packet));
++    }
++
++    [HarmonyPatch(typeof(PlayManager), "OnVotePhaseStart")]
++    internal static class Patch_PauseVote
++    {
++        private static void Postfix() => Features.Safe("pause vote", GamePause.OnOtherPhase);
++    }
++
++    [HarmonyPatch(typeof(PlayManager), "OnMissionPhaseStart")]
++    internal static class Patch_PauseMission
++    {
++        private static void Postfix() => Features.Safe("pause mission", GamePause.OnOtherPhase);
++    }
++
++    [HarmonyPatch(typeof(PlayManager), "OnNukePhaseStart")]
++    internal static class Patch_PauseNuke
++    {
++        private static void Postfix() => Features.Safe("pause nuke", GamePause.OnOtherPhase);
++    }
++}
+diff --git a/QualityOfLife/src/Features/GameTimer.cs b/QualityOfLife/src/Features/GameTimer.cs
+index f5a7af6..2156d02 100644
+--- a/QualityOfLife/src/Features/GameTimer.cs
++++ b/QualityOfLife/src/Features/GameTimer.cs
+@@ -152,7 +152,7 @@ namespace QualityOfLife
+             var s = Game.S;
+             if (s == null || s.StartUtcTicks == 0) return false;
+             long end = s.Ended && s.EndUtcTicks > 0 ? s.EndUtcTicks : DateTime.UtcNow.Ticks;
+-            seconds = Math.Max(0, end - s.StartUtcTicks) / (double)TimeSpan.TicksPerSecond;
++            seconds = Math.Max(0, end - s.StartUtcTicks - GamePause.PausedTicks) / (double)TimeSpan.TicksPerSecond;
+             return true;
+         }
+ 
+diff --git b/QualityOfLife/src/Features/PauseBubble.cs b/QualityOfLife/src/Features/PauseBubble.cs
+new file mode 100644
+index 0000000..e318651
+--- /dev/null
++++ b/QualityOfLife/src/Features/PauseBubble.cs
+@@ -0,0 +1,191 @@
++using System.Collections.Generic;
++using Mindnight;
++using UnityEngine;
++using UnityEngine.UI;
++
++namespace QualityOfLife
++{
++    /// <summary>
++    /// Pause votee (GamePause) : bouton en haut de l'ecran pour la demander, et bulle qui reste affichee pendant le vote,
++    /// la pause et la reprise (elle se deplace a la souris).
++    /// </summary>
++    internal static class PauseBubble
++    {
++        private const float Width = 470f;
++
++        private static RectTransform root;
++        private static Text title, line, waiting;
++        private static Button yes, no;
++        private static Text yesText, noText;
++        private static float nextRefresh;
++
++        private static RectTransform askButton;
++        private static Image askIcon;
++        private static float baseX;
++
++        // ------------------------------------------------------------------ bouton du haut de l'ecran
++
++        private static readonly string[] PauseRows =
++        {
++            "kkkkk..kkkkk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwwWk..kwwWk",
++            "kwWWk..kwWWk",
++            "kkkkk..kkkkk",
++        };
++
++        public static Sprite Icon() => PixelArt.Build("icon_pause", PauseRows, new Dictionary<char, Color32>
++        {
++            ['k'] = new Color32(20, 20, 20, 255),
++            ['w'] = new Color32(235, 235, 235, 255),
++            ['W'] = new Color32(160, 160, 160, 255),
++        });
++
++        public static void Attach(PlayManager pm)
++        {
++            var dash = pm.ui.topDashboard;
++            if (dash == null) return;
++            float x = 330f, h = 77f;
++            if (dash.right != null && dash.right.transform is RectTransform r)
++            {
++                x = r.anchoredPosition.x + r.sizeDelta.x * (1f - r.pivot.x) + 10f;
++                h = r.sizeDelta.y;
++            }
++            baseX = x;
++            var btn = UIKit.FlatButton(dash.transform, "QolPauseButton", null, 0, Theme.Hex("#302E2C"), Theme.White, GamePause.Ask);
++            askButton = ((RectTransform)btn.transform).Place(new Vector2(0.5f, 1f), new Vector2(0f, 1f), new Vector2(x, 0f), new Vector2(70f, h));
++            UIKit.Tooltip(btn.targetGraphic.gameObject,
++                "Ask for a pause. Every connected player has to accept, and needs this mod.\nThe pause holds the game at a proposal: nobody's turn is lost, and everyone has to agree to resume.");
++            askIcon = UIKit.Image(askButton, "Icon", Icon(), Color.white);
++            askIcon.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30f, 30f));
++            nextRefresh = 0f;
++        }
++
++        // ------------------------------------------------------------------ bulle
++
++        public static void Destroy()
++        {
++            askButton = null;
++            askIcon = null;
++            if (root != null) root.gameObject.SetActive(false);
++        }
++
++        private static void Build()
++        {
++            if (root != null) return;
++            var bg = UIKit.Image(Overlay.Root, "QolPauseBubble", PixelArt.Frame(Theme.Hex("#1E2A38F5"), Theme.Hex("#7FC8FF"), Theme.Hex("#10161E")), Color.white, true);
++            root = bg.rectTransform;
++            root.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -172f), new Vector2(Width, 100f));
++            var vl = root.gameObject.AddComponent<VerticalLayoutGroup>();
++            vl.padding = new RectOffset(16, 16, 10, 14);
++            vl.spacing = 4;
++            vl.childControlWidth = true;
++            vl.childControlHeight = true;
++            vl.childForceExpandWidth = true;
++            vl.childForceExpandHeight = false;
++            root.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
++            root.gameObject.AddComponent<QolDragHandle>().Target = root;
++
++            title = Line(30, Theme.White);
++            line = Line(20, Theme.Hex("#C8D4E0"));
++            waiting = Line(19, Theme.TextGray);
++
++            var buttons = UIKit.Rect("Buttons", root);
++            buttons.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
++            var hl = buttons.gameObject.AddComponent<HorizontalLayoutGroup>();
++            hl.spacing = 12;
++            hl.padding = new RectOffset(0, 0, 4, 0);
++            hl.childControlWidth = true;
++            hl.childControlHeight = true;
++            hl.childForceExpandWidth = true;
++            hl.childForceExpandHeight = true;
++            yes = UIKit.GameButton(buttons, "Yes", "ACCEPT", 22, () =>
++            {
++                if (GamePause.Current == GamePause.State.Asking) GamePause.Accept();
++                else GamePause.ToggleReady();
++            });
++            no = UIKit.GameButton(buttons, "No", "REFUSE", 22, GamePause.Refuse);
++            yesText = yes.GetComponentInChildren<Text>();
++            noText = no.GetComponentInChildren<Text>();
++            root.gameObject.SetActive(false);
++        }
++
++        private static Text Line(int size, Color color)
++        {
++            var t = UIKit.Text(root, "Line", "", size, color, TextAnchor.MiddleCenter);
++            t.horizontalOverflow = HorizontalWrapMode.Wrap;
++            return t;
++        }
++
++        public static void Refresh()
++        {
++            bool show = GamePause.Current != GamePause.State.None && Game.Active && GamePause.Allowed;
++            if (!show)
++            {
++                if (root != null && root.gameObject.activeSelf) root.gameObject.SetActive(false);
++                return;
++            }
++            Build();
++            string count = GamePause.Done + "/" + GamePause.Total;
++            switch (GamePause.Current)
++            {
++                case GamePause.State.Asking:
++                    title.text = "PAUSE?";
++                    line.text = GamePause.AskedByName + " asks for a pause. Every connected player has to accept: " + count + ".";
++                    waiting.text = "Waiting for " + GamePause.Waiting;
++                    yes.gameObject.SetActive(!GamePause.LocalHas);
++                    yesText.text = "ACCEPT";
++                    no.gameObject.SetActive(GamePause.LocalAsked || !GamePause.LocalHas);
++                    noText.text = GamePause.LocalAsked ? "CANCEL" : "REFUSE";
++                    break;
++                case GamePause.State.Paused:
++                    title.text = GamePause.Effective ? "GAME PAUSED  <color=#7FC8FF>" + GamePause.ElapsedText + "</color>" : "PAUSE AT THE NEXT PROPOSAL";
++                    line.text = "Ready to resume: " + count + ". The game resumes when every connected player is ready.";
++                    waiting.text = "Waiting for " + GamePause.Waiting;
++                    string missing = GamePause.Missing;
++                    if (missing.Length > 0) waiting.text += "\nDisconnected: " + missing + " (at their turn the game can propose for them, which ends the pause)";
++                    yes.gameObject.SetActive(true);
++                    yesText.text = GamePause.LocalHas ? "NOT READY" : "READY TO RESUME";
++                    no.gameObject.SetActive(false);
++                    break;
++                default:
++                    title.text = "RESUMING...";
++                    line.text = "Turns are passed back to " + GamePause.AnchorName + ".";
++                    waiting.text = "";
++                    yes.gameObject.SetActive(false);
++                    no.gameObject.SetActive(false);
++                    break;
++            }
++            waiting.gameObject.SetActive(waiting.text.Length > 0);
++            yes.transform.parent.gameObject.SetActive(yes.gameObject.activeSelf || no.gameObject.activeSelf);
++            if (!root.gameObject.activeSelf)
++            {
++                root.gameObject.SetActive(true);
++                root.SetAsLastSibling();
++            }
++        }
++
++        public static void Tick()
++        {
++            if (Time.unscaledTime < nextRefresh) return;
++            nextRefresh = Time.unscaledTime + 0.25f;
++            if (askButton != null)
++            {
++                bool show = Settings.PauseButton.Value && Game.Active && GamePause.Allowed && !Game.S.Ended;
++                if (askButton.gameObject.activeSelf != show) askButton.gameObject.SetActive(show);
++                // a droite des encarts affiches (chrono, mode de jeu)
++                float x = baseX + (Settings.GameTimer.Value ? 160f : 0f) + (Settings.GameModeBadge.Value ? 200f : 0f);
++                if (!Mathf.Approximately(askButton.anchoredPosition.x, x)) askButton.anchoredPosition = new Vector2(x, 0f);
++                askIcon.color = GamePause.CanAsk ? Color.white : new Color(1f, 1f, 1f, 0.3f);
++            }
++            if (GamePause.Current != GamePause.State.None || (root != null && root.gameObject.activeSelf)) Refresh();
++        }
++    }
++}
+diff --git a/QualityOfLife/src/Features/Tournament.cs b/QualityOfLife/src/Features/Tournament.cs
+index aada859..a89d5a2 100644
+--- a/QualityOfLife/src/Features/Tournament.cs
++++ b/QualityOfLife/src/Features/Tournament.cs
+@@ -39,6 +39,9 @@ namespace QualityOfLife
+         private const byte KindRules = 1, KindOptions = 3;
+         private static readonly QolCodec codec = new QolCodec(Prefix, "REDACTED", KindOptions);
+ 
++        /// <summary>Message code de la pause votee (GamePause).</summary>
++        public static string EncodePause(byte op, byte round, byte arg, byte arg2) => codec.Encode(GamePause.Kind, op, round, arg, arg2);
++
+         private const string MoreGamemodesGuid = "plimpton.mindnight.moregamemodes";
+ 
+         /// <summary>Fonctions et mods interdits dans les parties des lobbys qu'on heberge (bits de Ban / ModBan).</summary>
+@@ -69,6 +72,7 @@ namespace QualityOfLife
+             [Ban.ChatResize] = "Resizing the chat",
+             [Ban.NotesAndTags] = "Taking notes and putting tags on players",
+             [Ban.ChatFilter] = "Filtering the chat by player",
++            [Ban.GamePause] = "Pausing the game",
+         };
+ 
+         // Anciens noms, encore lus dans les fichiers de regles deja exportes
+@@ -102,6 +106,7 @@ namespace QualityOfLife
+             [Ban.ChatResize] = "Bigger chat box",
+             [Ban.NotesAndTags] = "Right-click card with notes and tags on players, and the NOTES tab",
+             [Ban.ChatFilter] = "Chat filtered by player (number buttons above the chat)",
++            [Ban.GamePause] = "Pause of the game when every connected player accepts it",
+         };
+ 
+         /// <summary>Mods qui ne font pas partie de PlimpMods.</summary>
+@@ -248,8 +253,9 @@ namespace QualityOfLife
+         public static bool OnChat(ReceiveChatPacket packet)
+         {
+             if (packet?.Message == null || !packet.Message.StartsWith(Prefix)) return false;
+-            if (!codec.Decode(packet.Message, out _, out _, out _, out _, out _)) return QolCodec.BrokenByEmoji(packet.Message);
+-            if (Decode(packet.Message, out int bans, out int mods, out int minutes))
++            if (!codec.Decode(packet.Message, out byte kind, out byte d0, out byte d1, out byte d2, out byte d3)) return QolCodec.BrokenByEmoji(packet.Message);
++            if (kind == GamePause.Kind) Features.Safe("pause message", () => GamePause.OnMessage(packet.Slot, d0, d1, d2, d3, false));
++            else if (Decode(packet.Message, out int bans, out int mods, out int minutes))
+             {
+                 SetActive(bans, mods, true);
+                 TimeLimit.SetActive(minutes);
+@@ -261,6 +267,12 @@ namespace QualityOfLife
+         public static void OnMatchUpdate(MatchUpdatePacket packet)
+         {
+             if (packet?.Chat == null) return;
++            foreach (var m in packet.Chat) // la pause se relit dans l'ordre
++            {
++                if (m?.Message == null || !codec.Decode(m.Message, out byte kind, out byte d0, out byte d1, out byte d2, out byte d3)) continue;
++                int slot = m.PlayerSlot;
++                if (kind == GamePause.Kind) Features.Safe("pause replay", () => GamePause.OnMessage(slot, d0, d1, d2, d3, true));
++            }
+             for (int i = packet.Chat.Count - 1; i >= 0; i--)
+             {
+                 var m = packet.Chat[i];
+diff --git a/QualityOfLife/src/OptionIcons.cs b/QualityOfLife/src/OptionIcons.cs
+index 485d5c6..febc936 100644
+--- a/QualityOfLife/src/OptionIcons.cs
++++ b/QualityOfLife/src/OptionIcons.cs
+@@ -53,6 +53,21 @@ namespace QualityOfLife
+                 "ww.......ww",
+                 "...........",
+             },
++            // deux barres
++            ["PauseButton"] = new[]
++            {
++                "...........",
++                "..www.www..",
++                "..www.www..",
++                "..www.www..",
++                "..www.www..",
++                "..www.www..",
++                "..www.www..",
++                "..www.www..",
++                "..www.www..",
++                "...........",
++                "...........",
++            },
+             // coche et croix de l'historique des votes, tant que celles du jeu ne sont pas chargees (avant la 1re partie)
+             ["VoteFor"] = new[]
+             {
+diff --git a/QualityOfLife/src/Patches.cs b/QualityOfLife/src/Patches.cs
+index b18837c..7a99ccb 100644
+--- a/QualityOfLife/src/Patches.cs
++++ b/QualityOfLife/src/Patches.cs
+@@ -73,13 +73,21 @@ namespace QualityOfLife
+     [HarmonyPatch(typeof(PlayManager), "OnSelectPhaseStart")]
+     internal static class Patch_SelectPhaseStart
+     {
+-        private static void Postfix(SelectPhaseStartPacket packet) => Features.Safe("hammer select", () => Hammer.OnSelectPhaseStart(packet));
++        private static void Postfix(SelectPhaseStartPacket packet) => Features.Safe("hammer select", () =>
++        {
++            Hammer.OnSelectPhaseStart(packet);
++            GamePause.OnSelectPhaseStart(packet);
++        });
+     }
+ 
+     [HarmonyPatch(typeof(PlayManager), "OnTalkingPhaseStart")]
+     internal static class Patch_TalkingPhaseStart
+     {
+-        private static void Postfix() => Features.Safe("hammer talk", Hammer.OnTalkingPhaseStart);
++        private static void Postfix() => Features.Safe("hammer talk", () =>
++        {
++            Hammer.OnTalkingPhaseStart();
++            GamePause.OnOtherPhase();
++        });
+     }
+ 
+     // ------------------------------------------------------------------ chat
+diff --git a/QualityOfLife/src/Plugin.cs b/QualityOfLife/src/Plugin.cs
+index e32c15b..84004eb 100644
+--- a/QualityOfLife/src/Plugin.cs
++++ b/QualityOfLife/src/Plugin.cs
+@@ -155,6 +155,9 @@ namespace QualityOfLife
+                         if (p.Length > 4) d.Notes = p[4];
+                         PlayersFeature.UpdateBadge(Game.PM.GuyArray[int.Parse(p[1])]);
+                     });
++                    else if (cmd == "pause") Features.Safe("cmd pause", GamePause.Ask);
++                    else if (cmd == "pauseyes") Features.Safe("cmd pause yes", GamePause.Accept);
++                    else if (cmd == "pauseready") Features.Safe("cmd pause ready", GamePause.ToggleReady);
+                     else if (cmd.StartsWith("popup ")) Features.Safe("cmd popup", () => NotesPopup.Open(Game.PM.GuyArray[int.Parse(cmd.Substring(6))]));
+                     else if (cmd.StartsWith("fails ")) Features.Safe("cmd fails", () => Game.PM.ui.pnlProposal.SetProposals(int.Parse(cmd.Substring(6))));
+                     else if (cmd.StartsWith("chatsize ")) Features.Safe("cmd chatsize", () => { var p = cmd.Substring(9).Split(' '); ChatResize.SetSize(new Vector2(float.Parse(p[0]), float.Parse(p[1]))); ChatResize.SaveSize(); });
+diff --git a/QualityOfLife/src/Sandbox.cs b/QualityOfLife/src/Sandbox.cs
+index a76ae7c..88dfa7b 100644
+--- a/QualityOfLife/src/Sandbox.cs
++++ b/QualityOfLife/src/Sandbox.cs
+@@ -116,6 +116,7 @@ namespace QualityOfLife
+             if (!Active || NetworkManager.Instance == null) return;
+             NetworkManager.Instance.lastKeepAlive = Time.time;
+             while (pending.Count > 0) Inject(pending.Dequeue());
++            if (Alive) GamePause.SandboxTick(BotSeats, Chat);
+             if (Game.Active && !ended && Time.time - startedAt > 10f && Input.GetKeyDown(KeyCode.F9) && !InputGuard.Typing) EndGame(true);
+         }
+ 
+@@ -702,8 +703,17 @@ namespace QualityOfLife
+                     }
+                     else
+                     {
++                        // pause votee : le bot passe a la fin de son temps, ou tout de suite a la reprise (comme le mod d'un joueur)
++                        bool mustPass = GamePause.BotMustPass;
++                        if (mustPass)
++                        {
++                            yield return Wait(GamePause.Current == GamePause.State.Resuming ? 1f : selectTime - 13f,
++                                () => GamePause.Current != GamePause.State.Paused && GamePause.Current != GamePause.State.Resuming);
++                            if (!Alive) yield break;
++                            mustPass = GamePause.BotMustPass;
++                        }
+                         // les bots choisissent leur equipe (ou passent) tout de suite ; une frame pour que l'ecran l'affiche
+-                        passed = !hammer && Chance(0.12);
++                        passed = mustPass || (!hammer && Chance(0.12));
+                         team = BotTeam(proposer, sizes[node - 1], minHacks[node - 1]);
+                         if (!passed) Inject(new UpdateSelectPacket { Slots = team, Submit = false });
+                         yield return null;
+@@ -927,6 +937,9 @@ namespace QualityOfLife
+     {
+         private static bool Prefix(IPacket msg)
+         {
++            bool paused = false;
++            Features.Safe("pause send", () => paused = GamePause.Intercept(msg));
++            if (paused) return false; // partie en pause : aucune proposition ne part
+             if (Sandbox.Active)
+             {
+                 Sandbox.OnSend(msg);
+diff --git a/QualityOfLife/src/Settings.cs b/QualityOfLife/src/Settings.cs
+index bbc5e54..dc47070 100644
+--- a/QualityOfLife/src/Settings.cs
++++ b/QualityOfLife/src/Settings.cs
+@@ -12,7 +12,7 @@ namespace QualityOfLife
+     internal enum Ban
+     {
+         PlayerNumbers, HammerIcon, NodePips, GameTimer, GameMode, DetailedVotes,
+-        ChatTimestamps, ChatTextSize, ChatResize, NotesAndTags, ChatFilter,
++        ChatTimestamps, ChatTextSize, ChatResize, NotesAndTags, ChatFilter, GamePause,
+     }
+ 
+     /// <summary>Une ligne du panneau de parametres : case a cocher (Entry), valeur a faire defiler (Choice) ou bouton (OnClick).</summary>
+@@ -109,6 +109,7 @@ namespace QualityOfLife
+         public static BoolOption GameTimer;
+         public static BoolOption GameModeBadge;
+         public static BoolOption DetailedVotes;
++        public static BoolOption PauseButton;
+         public static BoolOption ChatTimestamps;
+         public static BoolOption TimestampSeconds;
+         public static IntOption ChatTextSize;
+@@ -135,6 +136,7 @@ namespace QualityOfLife
+             GameTimer = new BoolOption(Add(cfg, CatGame, "Game", "Timer", true, "Show game timer", "Total game duration", QualityOfLife.Ban.GameTimer), QualityOfLife.Ban.GameTimer);
+             GameModeBadge = new BoolOption(Add(cfg, CatGame, "Game", "ModeBadge", true, "Show game mode", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD, ALPHAS)", QualityOfLife.Ban.GameMode), QualityOfLife.Ban.GameMode);
+             DetailedVotes = new BoolOption(Add(cfg, CatGame, "Game", "DetailedVoteHistory", true, "Better vote history", "VOTE HISTORY tab: every proposal of every node (who proposed, the team, the votes), not only the team that went. Off: the game's table.", QualityOfLife.Ban.DetailedVotes), QualityOfLife.Ban.DetailedVotes);
++            PauseButton = new BoolOption(Add(cfg, CatGame, "Game", "PauseButton", true, "Show pause button", "Button at the top of the screen to ask for a pause. It holds the game at a proposal if every connected player accepts (they all need this mod)", QualityOfLife.Ban.GamePause), QualityOfLife.Ban.GamePause);
+ 
+             ChatTimestamps = new BoolOption(Add(cfg, CatChat, "Chat", "Timestamps", true, "Show chat timestamps", "Shows the time of each chat message", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
+             TimestampSeconds = new BoolOption(Add(cfg, CatChat, "Chat", "TimestampSeconds", false, "  With seconds", "Timestamps as HH:MM:SS instead of HH:MM", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
+diff --git a/QualityOfLife/src/Store.cs b/QualityOfLife/src/Store.cs
+index 6ee06e9..597fe2a 100644
+--- a/QualityOfLife/src/Store.cs
++++ b/QualityOfLife/src/Store.cs
+@@ -50,6 +50,7 @@ namespace QualityOfLife
+         public int Bans; // fonctions interdites par l'hote (Tournament), gardees pour une reconnexion
+         public int BanMods; // mods interdits par l'hote
+         public int TimeLimit; // limite de temps de l'hote, en minutes (0 : aucune)
++        public long PausedTicks; // temps de pause (GamePause), retire du chrono
+         public List<PlayerData> Players = new List<PlayerData>();
+         public List<ChatLineData> Chat = new List<ChatLineData>();
+ 
+@@ -141,6 +142,7 @@ namespace QualityOfLife
+                 ["Bans"] = (long)s.Bans,
+                 ["BanMods"] = (long)s.BanMods,
+                 ["TimeLimit"] = (long)s.TimeLimit,
++                ["PausedTicks"] = s.PausedTicks,
+                 ["Players"] = players,
+                 ["Chat"] = chat,
+             };
+@@ -163,6 +165,7 @@ namespace QualityOfLife
+                 Bans = (int)MiniJson.Long(o, "Bans"),
+                 BanMods = (int)MiniJson.Long(o, "BanMods"),
+                 TimeLimit = (int)MiniJson.Long(o, "TimeLimit"),
++                PausedTicks = MiniJson.Long(o, "PausedTicks"),
+             };
+             foreach (var item in MiniJson.List(o, "Players"))
+             {
+diff --git a/README.md b/README.md
+index be7a6af..fc6f7c4 100644
+--- a/README.md
++++ b/README.md
+@@ -62,6 +62,7 @@ Click the **QoL** icon in the main menu, or press **Escape** in game, to open th
+ - **Game timer**: total game time, kept if you disconnect and reconnect.
+ - **Time limit**: under CREATE GAME, the host of a custom lobby can set a time limit (30 min, 1 h, 2 h, 3 h or a custom time) that the other players see. Nothing stops the game: the game timer shows the total time and a progress bar, blinks red every 30 minutes, turns red for the last 5 minutes and blinks for the last one. A short text warns at 5 minutes, at 1 minute and when no time remains, and the chat says at the end if the game finished in time. The limit is kept from game to game as long as the lobby stays together; a new lobby has none.
+ - **Better vote history**: the VOTE HISTORY tab lists every proposal of every node (who proposed, the team, the votes).
++- **Pause**: the button at the top of the screen asks for a pause. Every connected player has to accept, and they all need the mod. The game server has no pause, so the mods hold the game at a proposal by passing every turn (a pass doesn't count as a proposal), and when every connected player is ready to resume, the turns are passed back to the player whose proposal it was: same proposer, same hammer, same counter. A bubble stays on screen during the pause, and the game timer stops. A pause ends by itself after 20 minutes.
+ - **Pause menu**: Escape opens the mod settings, with the game's sound sliders, Resume and Leave game.
+ - **Login fix**: waits for Steam to validate the login ticket before sending it, and retries more. It also tells you when Steam itself is offline (a common cause of being stuck on "Authorizing...").
+ - **Offline test game**: from the small button of the PLAY menu, a fake local game with 5 to 10 bots in the game mode of your choice (DEFAULT, BLIND HACKER, MAINFRAME, plus PAYLOAD and ALPHAS when More Game Modes is installed) that plays every phase (talk, proposals, votes, missions), to try everything without the server. Pick your role (agent, hacker, Admin, Nuker, Scriptie, Payload... depending on the mode) or leave it random. The bots talk too, and blame their team when they lose.
+diff --git a/site/index.html b/site/index.html
+index 35328af..2efd508 100644
+--- a/site/index.html
++++ b/site/index.html
+@@ -143,7 +143,7 @@ footer a:hover { color: #fff; }
+   <section class="mods">
+     <div class="mod">
+       <h3>Quality Of Life<span class="v">v{{QOL_VERSION}}</span></h3>
+-      <p>Notes and icons on players, player position, hammer, node pips, chat tools, game timer and time limits, offline test game, tournament rules...</p>
++      <p>Notes and icons on players, player position, hammer, node pips, chat tools, game timer and time limits, voted pause, offline test game, tournament rules...</p>
+     </div>
+     <div class="mod">
+       <h3>More Game Modes<span class="v">v{{MG_VERSION}}</span></h3>

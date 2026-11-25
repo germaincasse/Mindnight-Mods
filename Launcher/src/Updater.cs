@@ -39,7 +39,7 @@ namespace MindnightModsLauncher
             },
             new ModEntry
             {
-                Id = "MoreGamemodes", Name = "More Gamemodes", Author = "Plimpton",
+                Id = "MoreGamemodes", Name = "More Game Modes", Author = "Plimpton",
                 File = "MoreGamemodes.dll", Folder = "MoreGamemodes",
                 Description = "Payload and Alphas game modes (all players need it)",
             },

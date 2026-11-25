@@ -55,6 +55,7 @@ namespace QualityOfLife
         private static void Postfix(GameEndPacket gameEnd)
         {
             Features.Safe("game end", () => Game.OnGameEnd(gameEnd));
+            Features.Safe("time limit end", () => TimeLimit.OnGameEnd(gameEnd));
             Features.Safe("flags end", () => CountryFlags.OnGameEnd(gameEnd));
         }
     }
@@ -65,6 +66,13 @@ namespace QualityOfLife
         private static void Prefix() => Features.Safe("game exit", Game.OnExit);
 
         private static void Postfix() => Features.Safe("sandbox exit", Sandbox.OnGameExit);
+    }
+
+    /// <summary>Partie abandonnee depuis le menu : on ne pourra plus y revenir, il n'en reste rien.</summary>
+    [HarmonyPatch(typeof(Matchmaking), "AbandonMatch")]
+    internal static class Patch_AbandonMatch
+    {
+        private static void Postfix() => Features.Safe("abandon", Store.DeleteFile);
     }
 
     // ------------------------------------------------------------------ hammer

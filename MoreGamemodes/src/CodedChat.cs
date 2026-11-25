@@ -18,11 +18,20 @@ namespace MoreGamemodes
     internal static class CodedChat
     {
         private static readonly Regex coded = new Regex(@"\[(ALPHAS|PAYLOAD|MG)\]\s+[0-9A-Z]{16}\s*$");
-        private static readonly Regex tags = new Regex("<[^>]*>");
+        // Message d'une ancienne version ou le serveur a remplace deux caracteres par un emoji : illisible, mais on le cache
+        // aussi. Le jeu n'affiche jamais de balise "sprite" tapee par un joueur : elle vient toujours du serveur.
+        private static readonly Regex codedEmoji = new Regex(@"\[(ALPHAS|PAYLOAD|MG)\]\s+(?=.*<sprite)(?:[0-9A-Z]|<sprite[^>]*>){8,}\s*$");
+        private static readonly Regex sprites = new Regex("<sprite[^>]*>");
+        private static readonly Regex tags = new Regex("<(?!sprite)[^>]*>");
         private static readonly AccessTools.FieldRef<ChatLog, RectTransform> ContentRef = AccessTools.FieldRefAccess<ChatLog, RectTransform>("ChatContent");
         private static float next;
 
-        public static bool IsCoded(string message) => message != null && coded.IsMatch(message.Trim());
+        public static bool IsCoded(string message)
+        {
+            if (message == null) return false;
+            string m = message.Trim();
+            return coded.IsMatch(m) || (codedEmoji.IsMatch(m) && sprites.Replace(m, "").Length >= 10);
+        }
 
         /// <summary>Message code : deja lu par le mod, on ne l'affiche pas.</summary>
         public static bool ShouldHide(string message) => IsCoded(message);
@@ -63,7 +72,7 @@ namespace MoreGamemodes
                 var child = content.GetChild(i);
                 if (!child.gameObject.activeSelf) continue;
                 var tmp = child.GetComponent<TextMeshProUGUI>();
-                if (tmp == null || !coded.IsMatch(tags.Replace(tmp.text ?? "", "").Trim())) continue;
+                if (tmp == null || !IsCoded(tags.Replace(tmp.text ?? "", ""))) continue;
                 child.gameObject.SetActive(false);
                 Object.Destroy(child.gameObject);
             }

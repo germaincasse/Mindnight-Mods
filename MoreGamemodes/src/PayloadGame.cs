@@ -135,14 +135,27 @@ namespace MoreGamemodes
             routine = Plugin.Instance.StartCoroutine(Run(pm));
         }
 
+        // Partie ou le mod d'un autre joueur a parle (pour qui a rate l'annonce du lobby)
+        private static PlayManager heardIn;
+
+        /// <summary>Est-ce une partie Payload ? (lobby en mode Payload, ou mod d'un autre joueur qui distribue)</summary>
+        public static bool CanRetry
+        {
+            get
+            {
+                var pm = PlayManager.Instance;
+                return pm != null && MainframeCustom(pm) && (On(pm) || Applies(pm) || heardIn == pm);
+            }
+        }
+
         /// <summary>
-        /// "!payload" (ou "/payload") : chaque mod relance la distribution. Aucun effet si elle a deja reussi,
-        /// pour qu'on ne puisse pas perturber une partie en cours.
+        /// "!payload" (ou "/payload") : chaque mod relance la distribution. Aucun effet hors partie Payload, ni si elle a
+        /// deja reussi, pour qu'on ne puisse pas perturber une partie en cours.
         /// </summary>
         private static void Retry()
         {
             var pm = PlayManager.Instance;
-            if (!MainframeCustom(pm) || !EnoughPlayers(pm) || (On(pm) && ackOk) || Time.time - lastStart < 8f) return;
+            if (!CanRetry || !EnoughPlayers(pm) || (On(pm) && ackOk) || Time.time - lastStart < 8f) return;
             // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
             if (!On(pm)) Begin(pm, KeyOf(pm));
             Plugin.Log.LogInfo("Payload: retrying the distribution.");
@@ -192,9 +205,9 @@ namespace MoreGamemodes
             var missing = pm == null ? new List<string>()
                 : pm.GuysList.Where(g => !heardFrom.Contains(g.Slot)).OrderBy(g => g.Slot).Select(g => g.Username).ToList();
             if (ackSlot >= 0 && ackOk)
-                return ChatOut.Fit(Prefix + "Payload mode is ready.", missing.Count > 0 ? " Without the More Gamemodes mod: " : null, missing, ".");
+                return ChatOut.Fit(Prefix + "Payload mode is ready.", missing.Count > 0 ? " Without the More Game Modes mod: " : null, missing, ".");
             if (missing.Count > 0)
-                return ChatOut.Fit(Prefix + "The Payload role was not handed out. No More Gamemodes mod: ", "", missing, ". Type " + RetryCommand + " to retry.");
+                return ChatOut.Fit(Prefix + "The Payload role was not handed out. No More Game Modes mod: ", "", missing, ". Type " + RetryCommand + " to retry.");
             string why = adminSlot < 0 ? "no answer from the Admin's mod"
                 : scriptieSlot < 0 ? "no answer from the Scriptie's mod"
                 : ackSlot < 0 ? "no answer from the Payload's mod"
@@ -217,8 +230,11 @@ namespace MoreGamemodes
                 Retry();
                 return;
             }
-            if (!On(PlayManager.Instance) || !packet.Message.StartsWith(Prefix)) return;
+            var pm = PlayManager.Instance;
+            if (pm == null || !packet.Message.StartsWith(Prefix)) return;
             if (!Decode(packet.Message, out var kind, out int data)) return;
+            heardIn = pm;
+            if (!On(pm)) return;
             heardFrom.Add(packet.Slot);
             switch (kind)
             {

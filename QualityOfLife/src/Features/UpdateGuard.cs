@@ -9,7 +9,7 @@ namespace QualityOfLife
 {
     /// <summary>
     /// Pas de partie avec des mods en retard : au lancement du jeu, on lit le manifeste de la derniere version publiee
-    /// (le meme que le launcher PlimpMods). Si Quality Of Life ou More Gamemodes est plus ancien, une fenetre bloque le
+    /// (le meme que le launcher PlimpMods). Si Quality Of Life ou More Game Modes est plus ancien, une fenetre bloque le
     /// jeu et renvoie vers le launcher (PLAY MODDED met a jour, PLAY VANILLA joue sans mods). Sans reseau, ou si le
     /// manifeste est introuvable, on ne bloque rien.
     /// </summary>
@@ -20,6 +20,9 @@ namespace QualityOfLife
         /// Vide : les releases GitHub du repo. Meme adresse que Info.DefaultFeed dans le launcher.
         /// </summary>
         public const string Feed = "https://plimpmods.pages.dev";
+
+        /// <summary>Page de telechargement (meme site).</summary>
+        private const string SiteUrl = "https://plimpmods.pages.dev";
 
         private static string ManifestUrl => string.IsNullOrEmpty(Feed)
             ? ModInfo.RepoUrl + "/releases/latest/download/manifest.json"
@@ -127,7 +130,10 @@ namespace QualityOfLife
 
             Line(panel, "UPDATE REQUIRED", 44, Theme.Hacker, 52);
             Line(panel, "These mods are out of date:\n" + string.Join("\n", outdated.ToArray()), 24, Theme.White, 30 + 28 * outdated.Count);
-            Line(panel, "Close the game and open PlimpMods: PLAY MODDED updates the mods, PLAY VANILLA plays without them.", 22, Theme.TextGray, 60);
+            Line(panel, "Close the game and open PlimpMods: it updates the mods (PLAY VANILLA plays without them). "
+                + "Or download the latest version yourself: " + SiteUrl, 22, Theme.TextGray, 84);
+            var site = UIKit.GameButton(panel, "Site", "OPEN WEBSITE", 26, () => Application.OpenURL(SiteUrl));
+            site.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
             var quit = UIKit.GameButton(panel, "Quit", "QUIT GAME", 26, Application.Quit);
             quit.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
             blocker.SetAsLastSibling();

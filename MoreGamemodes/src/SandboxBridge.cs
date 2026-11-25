@@ -37,7 +37,7 @@ namespace MoreGamemodes
             if (bridge == null) return;
             bridge.GetField("MoreGamemodesAvailable", BindingFlags.Public | BindingFlags.Static)?.SetValue(null, true);
             requested = true;
-            Plugin.Log.LogInfo("More Gamemodes: QualityOfLife found, its offline test game offers the PAYLOAD and ALPHAS modes.");
+            Plugin.Log.LogInfo("More Game Modes: QualityOfLife found, its offline test game offers the PAYLOAD and ALPHAS modes.");
         }
 
         private static bool HasProperty(string property) => bridge?.GetProperty(property, BindingFlags.Public | BindingFlags.Static) != null;

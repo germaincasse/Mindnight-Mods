@@ -16,7 +16,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "Quality Of Life"; // nom affiche (fichiers et dossiers : QualityOfLife)
         public const string Author = "Plimpton";
-        public const string Version = "0.6.2";
+        public const string Version = "7.0";
         public const string RepoUrl = "https://github.com/germaincasse/Mindnight-Mods";
     }
 
@@ -34,6 +34,7 @@ namespace QualityOfLife
             DataDir = Path.Combine(Paths.ConfigPath, "QualityOfLife");
             MigrateFromDossier();
             Directory.CreateDirectory(DataDir);
+            Features.Safe("old session", Store.DropOld);
 
             Settings.Bind(Config);
             Settings.Changed += Features.RefreshAll;
@@ -146,6 +147,15 @@ namespace QualityOfLife
                         HarmonyLib.Traverse.Create(UnityEngine.Object.FindObjectOfType<Mindnight.UI.Screens.MainMenuScreen>())
                             .Field("btnLeaderboard").GetValue<UnityEngine.UI.Button>().onClick.Invoke());
                     else if (cmd == "playmenu") Features.Safe("cmd playmenu", () => Mindnight.Matchmaking.Instance?.OpenMatchingSelector());
+                    else if (cmd.StartsWith("tags ")) Features.Safe("cmd tags", () =>
+                    {
+                        var p = cmd.Split(new[] { ' ' }, 5);
+                        var d = Game.Player(int.Parse(p[1]));
+                        d.Tag = int.Parse(p[2]);
+                        d.Traits = int.Parse(p[3]);
+                        if (p.Length > 4) d.Notes = p[4];
+                        PlayersFeature.UpdateBadge(Game.PM.GuyArray[int.Parse(p[1])]);
+                    });
                     else if (cmd.StartsWith("popup ")) Features.Safe("cmd popup", () => NotesPopup.Open(Game.PM.GuyArray[int.Parse(cmd.Substring(6))]));
                     else if (cmd.StartsWith("fails ")) Features.Safe("cmd fails", () => Game.PM.ui.pnlProposal.SetProposals(int.Parse(cmd.Substring(6))));
                     else if (cmd.StartsWith("chatsize ")) Features.Safe("cmd chatsize", () => { var p = cmd.Substring(9).Split(' '); ChatResize.SetSize(new Vector2(float.Parse(p[0]), float.Parse(p[1]))); ChatResize.SaveSize(); });
@@ -172,6 +182,8 @@ namespace QualityOfLife
                         Log.LogInfo("Click test: a click in the offline dialog frame goes to " + (handler != null ? handler.name : "nothing"));
                     });
                     else if (cmd.StartsWith("bans "))Features.Safe("cmd bans", () => Tournament.HostBans.Value = int.Parse(cmd.Substring(5)));
+                    else if (cmd.StartsWith("timelimit ")) Features.Safe("cmd timelimit", () => TimeLimit.SetActive(int.Parse(cmd.Substring(10))));
+                    else if (cmd.StartsWith("elapsed ")) Features.Safe("cmd elapsed", () => Game.S.StartUtcTicks = System.DateTime.UtcNow.AddSeconds(-double.Parse(cmd.Substring(8), System.Globalization.CultureInfo.InvariantCulture)).Ticks);
                     else if (cmd == "loadshot") LoadingTip.DebugCapture = true;
                     else if (cmd == "fakeoutdated") Features.Safe("cmd fakeoutdated", () => UpdateGuard.Show(new System.Collections.Generic.List<string> { "Quality Of Life v" + ModInfo.Version + " (latest: v9.9.9)" }));
                     else if (cmd == "leave") Features.Safe("cmd leave", () => Mindnight.PlayManager.Instance?.BackToMainMenu());

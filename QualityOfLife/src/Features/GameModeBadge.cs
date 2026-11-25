@@ -9,7 +9,7 @@ namespace QualityOfLife
 {
     /// <summary>
     /// Encart "GAME MODE" en haut de l'ecran, a droite du chrono : DEFAULT, BLIND HACKERS, MAINFRAME, ou PAYLOAD / ALPHAS
-    /// quand le mod More Gamemodes dit que la partie en est une (lu par reflexion : Quality Of Life marche sans lui).
+    /// quand le mod More Game Modes dit que la partie en est une (lu par reflexion : Quality Of Life marche sans lui).
     /// </summary>
     internal static class GameModeBadge
     {

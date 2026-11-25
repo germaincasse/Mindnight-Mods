@@ -6,19 +6,24 @@ using UnityEngine.UI;
 namespace QualityOfLife
 {
     /// <summary>
-    /// Petite fenetre ouverte au clic droit sur un joueur : noeuds, tags de suspicion, notes. Se deplace a la souris
-    /// (position retenue pour chaque joueur) et se ferme en cliquant ailleurs.
+    /// Petite fenetre ouverte au clic droit sur un joueur : noeuds, opinion (une seule), traits (autant qu'on veut), notes.
+    /// Se deplace a la souris (position retenue pour chaque joueur) et se ferme en cliquant ailleurs.
     /// </summary>
     internal static class NotesPopup
     {
-        private const float Width = 330f;
+        private const float Width = 440f;
+        private const int OpinionsPerLine = 7, TraitsPerLine = 5;
 
         private static RectTransform root;
         private static TextMeshProUGUI title;
         private static RectTransform tagRow;
         private static RectTransform nodeRow;
         private static Image[] tagBgs;
+        private static Image[] tagIcons;
         private static Text[] tagLabels;
+        private static Image[] traitBgs;
+        private static Text[] traitLabels;
+        private static Button clearButton;
         private static RectTransform alignRow;
         private static Image[] alignBgs;
         private static QolInputField input;
@@ -58,9 +63,9 @@ namespace QualityOfLife
             if (!Settings.PlayerNotes.Value && !Settings.PlayerTags.Value) return;
             Build();
             current = g;
+            root.gameObject.SetActive(true); // avant Position : la hauteur d'une fiche inactive n'est pas calculee
             Fill();
             Position(g);
-            root.gameObject.SetActive(true);
             root.SetAsLastSibling();
         }
 
@@ -98,9 +103,19 @@ namespace QualityOfLife
                 bool sel = p.Tag == i && i > 0;
                 tagBgs[i].color = sel ? Theme.Hex("#5A5A5A") : Theme.TabIdle;
                 tagLabels[i].color = sel ? Theme.White : Theme.TextGray;
+                tagIcons[i].sprite = TagArt.Opinion(i); // les icones du jeu changent avec la scene
             }
+            for (int i = 0; i < traitBgs.Length; i++)
+            {
+                bool sel = Traits.Has(p, i);
+                traitBgs[i].color = sel ? Theme.Hex("#5A5A5A") : Theme.TabIdle;
+                traitLabels[i].color = sel ? Theme.White : Theme.TextGray;
+            }
+            bool any = p.Tag > 0 || p.Traits != 0 || (p.Align > 0 && MoreGamemodesLink.IsAlphasGame);
+            clearButton.interactable = any;
+            clearButton.GetComponentInChildren<Text>().color = any ? Theme.White : Theme.TextDim;
 
-            // tags Alpha / Beta : seulement en partie Alphas (mod More Gamemodes)
+            // tags Alpha / Beta : seulement en partie Alphas (mod More Game Modes)
             alignRow.gameObject.SetActive(Settings.PlayerTags.Value && MoreGamemodesLink.IsAlphasGame);
             for (int a = 1; a <= 2; a++)
                 alignBgs[a].color = p.Align == a ? Theme.Hex("#5A5A5A") : Theme.TabIdle;
@@ -111,7 +126,7 @@ namespace QualityOfLife
             loading = false;
 
             chatButton.gameObject.SetActive(Settings.ChatFilter.Value);
-            chatButtonText.text = ChatFeature.FilterSlot == g.Slot ? "SHOW ALL CHAT" : "ONLY THEIR CHAT";
+            chatButtonText.text = ChatFeature.IsOnly(g.Slot) ? "SHOW ALL CHAT" : "ONLY THEIR CHAT";
         }
 
         /// <summary>Ronds "n1".."n5" : noeuds termines ou le joueur etait dans l'equipe (vert = securise, rouge = hacke).</summary>
@@ -153,7 +168,8 @@ namespace QualityOfLife
         {
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(root);
-            float h = root.rect.height;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(root);
+            float h = Mathf.Max(root.rect.height, LayoutUtility.GetPreferredHeight(root));
             root.pivot = new Vector2(0f, 1f);
             var p = Game.Player(g.Slot);
             Vector2 pos;
@@ -192,6 +208,29 @@ namespace QualityOfLife
             if (current == null) return;
             var p = Game.Player(current.Slot);
             p.Tag = p.Tag == tag ? 0 : tag;
+            Store.MarkDirty();
+            PlayersFeature.UpdateBadge(current);
+            Fill();
+        }
+
+        /// <summary>Un trait s'ajoute ou s'enleve sans toucher aux autres.</summary>
+        private static void ToggleTrait(int trait)
+        {
+            if (current == null) return;
+            Game.Player(current.Slot).Traits ^= 1 << trait;
+            Store.MarkDirty();
+            PlayersFeature.UpdateBadge(current);
+            Fill();
+        }
+
+        /// <summary>CLEAR : enleve toutes les icones du joueur (ses notes restent).</summary>
+        private static void ClearTags()
+        {
+            if (current == null) return;
+            var p = Game.Player(current.Slot);
+            p.Tag = 0;
+            p.Traits = 0;
+            p.Align = 0;
             Store.MarkDirty();
             PlayersFeature.UpdateBadge(current);
             Fill();
@@ -249,42 +288,38 @@ namespace QualityOfLife
             nl.childForceExpandWidth = false;
             nl.childForceExpandHeight = false;
 
-            // tags : deux lignes (cote agent, cote hacker). Recliquer sur le tag choisi l'enleve.
+            // opinion : une seule, du rouge (hacker) au vert (agent) ; traits : autant qu'on veut. Recliquer enleve l'icone.
             tagRow = UIKit.Rect("Tags", root);
-            tagRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 104;
             var tv = tagRow.gameObject.AddComponent<VerticalLayoutGroup>();
             tv.spacing = 4;
             tv.childControlWidth = true;
             tv.childControlHeight = true;
             tv.childForceExpandWidth = true;
-            tv.childForceExpandHeight = true;
-            int n = Tags.Count;
-            tagBgs = new Image[n];
-            tagLabels = new Text[n];
+            tv.childForceExpandHeight = false;
+
+            var opinionTitle = SectionTitle("OPINION");
+            clearButton = UIKit.FlatButton(opinionTitle, "Clear", "CLEAR", 18, Theme.Hex("#3A3A3A"), Theme.White, ClearTags);
+            ((RectTransform)clearButton.transform).Place(new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(76f, 24f));
+            UIKit.Tooltip(clearButton.targetGraphic.gameObject, "Removes every icon from this player. Your notes stay.");
+            tagBgs = new Image[Tags.Count];
+            tagIcons = new Image[Tags.Count];
+            tagLabels = new Text[Tags.Count];
             RectTransform line = null;
             for (int i = 0; i < Tags.Order.Length; i++)
             {
-                if (i % 3 == 0)
-                {
-                    line = UIKit.Rect("TagLine", tagRow);
-                    var hl = line.gameObject.AddComponent<HorizontalLayoutGroup>();
-                    hl.spacing = 4;
-                    hl.childControlWidth = true;
-                    hl.childControlHeight = true;
-                    hl.childForceExpandWidth = true;
-                    hl.childForceExpandHeight = true;
-                }
+                if (i % OpinionsPerLine == 0) line = IconLine();
                 int tag = Tags.Order[i];
-                var info = Tags.Get(tag);
-                var b = UIKit.FlatButton(line, "Tag_" + info.Label, null, 0, Theme.TabIdle, Theme.White, () => SetTag(tag));
-                UIKit.Tooltip(b.targetGraphic.gameObject, info.Hint + " Click again to remove it.");
-                var icon = UIKit.Image(b.transform, "Badge", PixelArt.TagBadge(tag), Color.white);
-                icon.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -5), new Vector2(18, 18));
-                var lbl = UIKit.Text(b.transform, "Label", info.Label, 15, Theme.TextGray, TextAnchor.LowerCenter);
-                lbl.rectTransform.Stretch(0, 3, 0, 0);
-                lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
-                tagBgs[tag] = (Image)b.targetGraphic;
-                tagLabels[tag] = lbl;
+                tagIcons[tag] = IconButton(line, Tags.Get(tag), TagArt.Opinion(tag), () => SetTag(tag), out tagBgs[tag], out tagLabels[tag]);
+            }
+
+            SectionTitle("TRAITS");
+            traitBgs = new Image[Traits.All.Length];
+            traitLabels = new Text[Traits.All.Length];
+            for (int i = 0; i < Traits.All.Length; i++)
+            {
+                if (i % TraitsPerLine == 0) line = IconLine();
+                int trait = i;
+                IconButton(line, Traits.All[i], TagArt.Trait(i), () => ToggleTrait(trait), out traitBgs[i], out traitLabels[i]);
             }
 
             // tags Alpha / Beta (une seule valeur, en plus d'un tag ci-dessus)
@@ -315,12 +350,13 @@ namespace QualityOfLife
 
             // notes
             input = UIKit.Input(root, "Notes", "Notes about this player...", 20, true);
-            input.gameObject.AddComponent<LayoutElement>().preferredHeight = 150;
+            input.gameObject.AddComponent<LayoutElement>().preferredHeight = 130;
             input.onValueChanged.AddListener(v =>
             {
                 if (loading || current == null || !Game.Active) return;
                 Game.Player(current.Slot).Notes = v;
                 Store.MarkDirty();
+                PlayersFeature.UpdateBadge(current); // icone de notes sous le pseudo
             });
 
             // filtre de chat
@@ -332,6 +368,47 @@ namespace QualityOfLife
             chatButtonText = chatButton.GetComponentInChildren<Text>();
 
             root.gameObject.SetActive(false);
+        }
+
+        private static RectTransform SectionTitle(string text)
+        {
+            var sec = UIKit.Rect("Title", tagRow);
+            sec.gameObject.AddComponent<LayoutElement>().preferredHeight = 26;
+            var t = UIKit.Text(sec, "Text", text, 18, Theme.Hex("#8C8C8C"), TextAnchor.MiddleLeft);
+            t.rectTransform.Stretch(2, 0, 0, 0);
+            return sec;
+        }
+
+        private static RectTransform IconLine()
+        {
+            var line = UIKit.Rect("IconLine", tagRow);
+            line.gameObject.AddComponent<LayoutElement>().preferredHeight = TagArt.Size + 24f;
+            var hl = line.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hl.spacing = 4;
+            hl.childControlWidth = true;
+            hl.childControlHeight = true;
+            hl.childForceExpandWidth = true;
+            hl.childForceExpandHeight = true;
+            return line;
+        }
+
+        private static Image IconButton(RectTransform line, TagInfo info, Sprite sprite, System.Action onClick, out Image bg, out Text label)
+        {
+            var b = UIKit.FlatButton(line, "Tag_" + info.Label, null, 0, Theme.TabIdle, Theme.White, onClick);
+            UIKit.Tooltip(b.targetGraphic.gameObject, info.Hint + " Click again to remove it.");
+            // colonnes de meme largeur quel que soit le libelle
+            var le = b.gameObject.AddComponent<LayoutElement>();
+            le.minWidth = 0f;
+            le.preferredWidth = 10f;
+            le.flexibleWidth = 1f;
+            var icon = UIKit.Image(b.transform, "Badge", sprite, Color.white);
+            icon.preserveAspect = true;
+            icon.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -4), new Vector2(TagArt.Size, TagArt.Size));
+            label = UIKit.Text(b.transform, "Label", info.Label, 15, Theme.TextGray, TextAnchor.LowerCenter);
+            label.rectTransform.Stretch(0, 3, 0, 0);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            bg = (Image)b.targetGraphic;
+            return icon;
         }
     }
 }

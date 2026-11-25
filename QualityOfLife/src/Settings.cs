@@ -88,10 +88,10 @@ namespace QualityOfLife
 
     internal static class Settings
     {
-        public const string CatPlayers = "PLAYERS";
-        public const string CatGame = "GAME";
-        public const string CatChat = "CHAT";
-        public const string CatMisc = "MISCELLANEOUS";
+        public const string CatPlayers = "Players";
+        public const string CatGame = "Game";
+        public const string CatChat = "Chat";
+        public const string CatMisc = "Miscellaneous";
         public static readonly string[] Categories = { CatPlayers, CatGame, CatChat, CatMisc };
 
         // Toujours actives : la fiche du clic droit (notes, tags), l'onglet NOTES, le filtre du chat
@@ -127,22 +127,22 @@ namespace QualityOfLife
         public static void Bind(ConfigFile cfg)
         {
             // Sections et cles de config inchangees (les choix des joueurs sont gardes), seules les categories bougent.
-            PlayerNumbers = new BoolOption(Add(cfg, CatPlayers, "Players", "Numbers", true, "PLAYER NUMBERS", "\"1. Name\", counted from the first proposer, counter-clockwise", QualityOfLife.Ban.PlayerNumbers), QualityOfLife.Ban.PlayerNumbers);
-            HammerIcon = new BoolOption(Add(cfg, CatPlayers, "Players", "Hammer", true, "HAMMER ICON", "Hammer on the player who makes the last proposal of the node if nobody passes", QualityOfLife.Ban.HammerIcon), QualityOfLife.Ban.HammerIcon);
-            CountryFlags = Add(cfg, CatPlayers, "Players", "CountryFlags", true, "COUNTRY FLAGS", "Flag from each player's public Steam profile, in lobbies and in custom games (only for real names, never when names are anonymous)", null);
+            PlayerNumbers = new BoolOption(Add(cfg, CatPlayers, "Players", "Numbers", true, "Show player positions", "\"1. Name\", counted from the first proposer, counter-clockwise", QualityOfLife.Ban.PlayerNumbers), QualityOfLife.Ban.PlayerNumbers);
+            HammerIcon = new BoolOption(Add(cfg, CatPlayers, "Players", "Hammer", true, "Show hammer icon", "Hammer on the player who makes the last proposal of the node if nobody passes", QualityOfLife.Ban.HammerIcon), QualityOfLife.Ban.HammerIcon);
+            CountryFlags = Add(cfg, CatPlayers, "Players", "CountryFlags", true, "Show country flags", "Flag from each player's public Steam profile, in lobbies and in custom games (only for real names, never when names are anonymous)", null);
 
-            NodePips = new BoolOption(Add(cfg, CatGame, "Nodes", "TeamPips", true, "NODE TEAM PIPS", "Colored pips next to each finished node showing who was on it", QualityOfLife.Ban.NodePips), QualityOfLife.Ban.NodePips);
-            GameTimer = new BoolOption(Add(cfg, CatGame, "Game", "Timer", true, "GAME TIMER", "Total game duration", QualityOfLife.Ban.GameTimer), QualityOfLife.Ban.GameTimer);
-            GameModeBadge = new BoolOption(Add(cfg, CatGame, "Game", "ModeBadge", true, "GAME MODE", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD, ALPHAS)", QualityOfLife.Ban.GameMode), QualityOfLife.Ban.GameMode);
-            DetailedVotes = new BoolOption(Add(cfg, CatGame, "Game", "DetailedVoteHistory", true, "DETAILED VOTE HISTORY", "VOTE HISTORY tab: every proposal of every node (who proposed, the team, the votes), not only the team that went. Off: the game's table.", QualityOfLife.Ban.DetailedVotes), QualityOfLife.Ban.DetailedVotes);
+            NodePips = new BoolOption(Add(cfg, CatGame, "Nodes", "TeamPips", true, "Show node team pips", "Colored pips next to each finished node showing who was on it", QualityOfLife.Ban.NodePips), QualityOfLife.Ban.NodePips);
+            GameTimer = new BoolOption(Add(cfg, CatGame, "Game", "Timer", true, "Show game timer", "Total game duration", QualityOfLife.Ban.GameTimer), QualityOfLife.Ban.GameTimer);
+            GameModeBadge = new BoolOption(Add(cfg, CatGame, "Game", "ModeBadge", true, "Show game mode", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD, ALPHAS)", QualityOfLife.Ban.GameMode), QualityOfLife.Ban.GameMode);
+            DetailedVotes = new BoolOption(Add(cfg, CatGame, "Game", "DetailedVoteHistory", true, "Better vote history", "VOTE HISTORY tab: every proposal of every node (who proposed, the team, the votes), not only the team that went. Off: the game's table.", QualityOfLife.Ban.DetailedVotes), QualityOfLife.Ban.DetailedVotes);
 
-            ChatTimestamps = new BoolOption(Add(cfg, CatChat, "Chat", "Timestamps", true, "CHAT TIMESTAMPS", "Shows the time of each chat message", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
-            TimestampSeconds = new BoolOption(Add(cfg, CatChat, "Chat", "TimestampSeconds", false, "  WITH SECONDS", "Timestamps as HH:MM:SS instead of HH:MM", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
-            ChatTextSize = new IntOption(AddSlider(cfg, CatChat, "Chat", "TextSize", 100, 80, 200, 5, "%", "CHAT TEXT SIZE", "Size of the chat messages", QualityOfLife.Ban.ChatTextSize), QualityOfLife.Ban.ChatTextSize);
-            ChatResize = new BoolOption(Add(cfg, CatChat, "Chat", "Resize", true, "CHAT RESIZE", "Handle at the top right of the chat: drag it to make the chat bigger. Off: the chat keeps its original size.", QualityOfLife.Ban.ChatResize), QualityOfLife.Ban.ChatResize);
-            AddAction(CatChat, "  RESET CHAT SIZE", "RESET", "Puts the chat back to its original size (it also starts at that size every time you launch the game)", global::QualityOfLife.ChatResize.ResetSize, QualityOfLife.Ban.ChatResize);
+            ChatTimestamps = new BoolOption(Add(cfg, CatChat, "Chat", "Timestamps", true, "Show chat timestamps", "Shows the time of each chat message", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
+            TimestampSeconds = new BoolOption(Add(cfg, CatChat, "Chat", "TimestampSeconds", false, "  With seconds", "Timestamps as HH:MM:SS instead of HH:MM", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
+            ChatTextSize = new IntOption(AddSlider(cfg, CatChat, "Chat", "TextSize", 100, 80, 200, 5, "%", "Chat text size", "Size of the chat messages", QualityOfLife.Ban.ChatTextSize), QualityOfLife.Ban.ChatTextSize);
+            ChatResize = new BoolOption(Add(cfg, CatChat, "Chat", "Resize", true, "Chat resize", "Handle at the top right of the chat: drag it to make the chat bigger. Off: the chat keeps its original size.", QualityOfLife.Ban.ChatResize), QualityOfLife.Ban.ChatResize);
+            AddAction(CatChat, "  Reset chat size", "Reset", "Puts the chat back to its original size (it also starts at that size every time you launch the game)", global::QualityOfLife.ChatResize.ResetSize, QualityOfLife.Ban.ChatResize);
 
-            AuthFix = Add(cfg, CatMisc, "Network", "LoginFix", true, "LOGIN FIX", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.", null);
+            AuthFix = Add(cfg, CatMisc, "Network", "LoginFix", true, "Login fix", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.", null);
 
             // Pas dans le panneau, seulement dans le fichier de config.
             ModPauseMenu = Hidden(cfg, "Game", "PauseMenu", true, "Escape in game opens the mod panel, with the sound sliders, instead of the game's menu.");

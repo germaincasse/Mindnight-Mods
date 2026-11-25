@@ -4,7 +4,7 @@ using HarmonyLib;
 namespace QualityOfLife
 {
     /// <summary>
-    /// Lecture de l'etat du mod More Gamemodes (MoreGamemodes.Api), par reflexion : Quality Of Life marche sans lui.
+    /// Lecture de l'etat du mod More Game Modes (MoreGamemodes.Api), par reflexion : Quality Of Life marche sans lui.
     /// </summary>
     internal static class MoreGamemodesLink
     {

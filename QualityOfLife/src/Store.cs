@@ -12,8 +12,10 @@ namespace QualityOfLife
         public string Name = "";
         public int Color;
         public int Number;
+        // Opinion (une seule, voir Tags) et traits (un bit par trait, voir Traits)
         public int Tag;
-        // Tag Alpha / Beta (mode Alphas du mod More Gamemodes) : 0 aucun, 1 Alpha, 2 Beta. Cumulable avec Tag.
+        public int Traits;
+        // Tag Alpha / Beta (mode Alphas du mod More Game Modes) : 0 aucun, 1 Alpha, 2 Beta. Cumulable avec Tag.
         public int Align;
         public string Notes = "";
         // Position de sa fiche (clic droit) une fois deplacee a la souris : coin haut gauche, unites de l'overlay
@@ -32,10 +34,17 @@ namespace QualityOfLife
         public string Message = "";
     }
 
-    /// <summary>Etat local d'une partie : survit a une deconnexion / reconnexion.</summary>
+    /// <summary>
+    /// Etat local d'UNE partie (notes, opinions, traits, chrono...). Il ne passe jamais d'une partie a une autre : il survit
+    /// seulement a une deconnexion, le temps de revenir dans la meme partie.
+    /// </summary>
     [Serializable]
     public class SessionData
     {
+        /// <summary>Partie de test : rien n'est ecrit sur le disque.</summary>
+        public bool Offline;
+        /// <summary>Numero de la partie sur le serveur (vide : inconnu, donc jamais reprise).</summary>
+        public string MatchId = "";
         public string Key = "";
         public string Map = "";
         public long CreatedUtcTicks;
@@ -47,8 +56,20 @@ namespace QualityOfLife
         public string GlobalNotes = "";
         public int Bans; // fonctions interdites par l'hote (Tournament), gardees pour une reconnexion
         public int BanMods; // mods interdits par l'hote
+        public int TimeLimit; // limite de temps de l'hote, en minutes (0 : aucune)
         public List<PlayerData> Players = new List<PlayerData>();
         public List<ChatLineData> Chat = new List<ChatLineData>();
+
+        /// <summary>
+        /// Est-ce l'etat de cette partie-la, qu'on rejoint apres une deconnexion ? Il faut le meme numero de partie du
+        /// serveur ET les memes joueurs aux memes places sur la meme carte, une partie pas finie, et moins de 6 heures.
+        /// </summary>
+        public bool IsSameGame(string matchId, string key, DateTime utcNow)
+        {
+            if (Offline || Ended || string.IsNullOrEmpty(matchId) || MatchId != matchId || Key != key) return false;
+            double hours = (utcNow - new DateTime(CreatedUtcTicks, DateTimeKind.Utc)).TotalHours;
+            return hours >= 0 && hours < 6;
+        }
 
         public PlayerData Player(int slot)
         {
@@ -60,7 +81,10 @@ namespace QualityOfLife
         }
     }
 
-    /// <summary>Sauvegarde de la session courante dans BepInEx/config/QualityOfLife/session.json.</summary>
+    /// <summary>
+    /// Sauvegarde de la partie en cours dans BepInEx/config/QualityOfLife/session.json, pour une reconnexion. Le fichier est
+    /// efface des que la partie est finie ou abandonnee.
+    /// </summary>
     internal static class Store
     {
         public static SessionData Current;
@@ -81,6 +105,7 @@ namespace QualityOfLife
         {
             if (Current == null || !dirty) return;
             dirty = false;
+            if (Current.Offline) return;
             nextSave = Time.unscaledTime + 3f;
             try
             {
@@ -92,6 +117,37 @@ namespace QualityOfLife
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("Session save failed: " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Sortie d'une partie : il n'en reste rien en memoire. Sur le disque, finie elle est effacee ; sinon elle reste
+        /// (deja sauvegardee), pour une reconnexion.
+        /// </summary>
+        public static void Close()
+        {
+            if (Current != null && !Current.Offline && Current.Ended) DeleteFile();
+            dirty = false;
+            Current = null;
+        }
+
+        /// <summary>Lancement du jeu : un reste de partie finie ou trop ancienne est efface.</summary>
+        public static void DropOld()
+        {
+            if (!File.Exists(FilePath)) return;
+            var last = LoadLast();
+            if (last == null || string.IsNullOrEmpty(last.MatchId) || !last.IsSameGame(last.MatchId, last.Key, DateTime.UtcNow)) DeleteFile();
+        }
+
+        public static void DeleteFile()
+        {
+            try
+            {
+                if (File.Exists(FilePath)) File.Delete(FilePath);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Session not deleted: " + e.Message);
             }
         }
 
@@ -118,7 +174,7 @@ namespace QualityOfLife
                 players.Add(new Dictionary<string, object>
                 {
                     ["Slot"] = p.Slot, ["Name"] = p.Name, ["Color"] = p.Color,
-                    ["Number"] = p.Number, ["Tag"] = p.Tag, ["Notes"] = p.Notes,
+                    ["Number"] = p.Number, ["Tag"] = p.Tag, ["Traits"] = p.Traits, ["Align"] = p.Align, ["Notes"] = p.Notes,
                     ["PopupPlaced"] = p.PopupPlaced, ["PopupX"] = p.PopupX, ["PopupY"] = p.PopupY,
                 });
             var chat = new List<object>();
@@ -131,12 +187,13 @@ namespace QualityOfLife
             return new Dictionary<string, object>
             {
                 ["Version"] = 1,
-                ["Key"] = s.Key, ["Map"] = s.Map,
+                ["MatchId"] = s.MatchId, ["Key"] = s.Key, ["Map"] = s.Map,
                 ["CreatedUtcTicks"] = s.CreatedUtcTicks, ["StartUtcTicks"] = s.StartUtcTicks, ["StartApprox"] = s.StartApprox,
                 ["EndUtcTicks"] = s.EndUtcTicks, ["Ended"] = s.Ended, ["Result"] = s.Result,
                 ["GlobalNotes"] = s.GlobalNotes,
                 ["Bans"] = (long)s.Bans,
                 ["BanMods"] = (long)s.BanMods,
+                ["TimeLimit"] = (long)s.TimeLimit,
                 ["Players"] = players,
                 ["Chat"] = chat,
             };
@@ -147,6 +204,7 @@ namespace QualityOfLife
             if (o == null) return null;
             var s = new SessionData
             {
+                MatchId = MiniJson.Str(o, "MatchId"),
                 Key = MiniJson.Str(o, "Key"),
                 Map = MiniJson.Str(o, "Map"),
                 CreatedUtcTicks = MiniJson.Long(o, "CreatedUtcTicks"),
@@ -158,6 +216,7 @@ namespace QualityOfLife
                 GlobalNotes = MiniJson.Str(o, "GlobalNotes"),
                 Bans = (int)MiniJson.Long(o, "Bans"),
                 BanMods = (int)MiniJson.Long(o, "BanMods"),
+                TimeLimit = (int)MiniJson.Long(o, "TimeLimit"),
             };
             foreach (var item in MiniJson.List(o, "Players"))
             {
@@ -165,7 +224,8 @@ namespace QualityOfLife
                 s.Players.Add(new PlayerData
                 {
                     Slot = MiniJson.Int(p, "Slot"), Name = MiniJson.Str(p, "Name"), Color = MiniJson.Int(p, "Color"),
-                    Number = MiniJson.Int(p, "Number"), Tag = MiniJson.Int(p, "Tag"), Notes = MiniJson.Str(p, "Notes"),
+                    Number = MiniJson.Int(p, "Number"), Tag = MiniJson.Int(p, "Tag"), Traits = MiniJson.Int(p, "Traits"),
+                    Align = MiniJson.Int(p, "Align"), Notes = MiniJson.Str(p, "Notes"),
                     PopupPlaced = MiniJson.Bool(p, "PopupPlaced"), PopupX = MiniJson.Int(p, "PopupX"), PopupY = MiniJson.Int(p, "PopupY"),
                 });
             }

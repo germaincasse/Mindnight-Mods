@@ -30,7 +30,7 @@ namespace QualityOfLife
         public const string ModeDefault = "DEFAULT", ModeBlind = "BLIND HACKER", ModeMainframe = "MAINFRAME", ModePayload = "PAYLOAD", ModeAlphas = "ALPHAS";
         public const int PayloadMinPlayers = 7;
         public const int AlphasMinPlayers = 5, AlphasMaxPlayers = 7;
-        /// <summary>Modes du mod More Gamemodes (proposes seulement s'il est installe).</summary>
+        /// <summary>Modes du mod More Game Modes (proposes seulement s'il est installe).</summary>
         public static bool IsModdedMode(string m) => m == ModePayload || m == ModeAlphas;
 
         // Role du joueur dans la partie de test (choisi dans la fenetre, ou au hasard)
@@ -549,7 +549,7 @@ namespace QualityOfLife
                 var others = hackerBots.Where(s => s != nukerSeat).ToList();
                 if (n >= PayloadMinPlayers) scriptieSeat = localRole == RoleScriptie ? LocalSlot : others.Count > 0 ? others[0] : -1;
                 // PAYLOAD : un agent qui n'est pas l'Admin. Si l'Admin est un bot, on le choisit ici ; un Admin joueur
-                // le choisit lui-meme (par le mod More Gamemodes).
+                // le choisit lui-meme (par le mod More Game Modes).
                 if (Mode == ModePayload && adminSeat != LocalSlot)
                 {
                     if (localRole == RolePayload) payloadSeat = LocalSlot;
@@ -695,7 +695,7 @@ namespace QualityOfLife
                     {
                         yield return Wait(selectTime, () => localSubmitted);
                         if (!Alive) yield break;
-                        passed = !localSubmitted ? !hammer : localPassed && !hammer;
+                        passed = !localSubmitted ? !hammer : localPassed;
                         team = localSubmitted && !localPassed && localTeam != null && localTeam.Length == sizes[node - 1]
                             ? localTeam
                             : BotTeam(LocalSlot, sizes[node - 1], minHacks[node - 1]);
@@ -850,7 +850,7 @@ namespace QualityOfLife
         }
         private static readonly HashSet<int> turnedAlpha = new HashSet<int>();
 
-        /// <summary>Alignement d'un siege donne par le mod More Gamemodes (1 Alpha, 2 Beta, 0 inconnu).</summary>
+        /// <summary>Alignement d'un siege donne par le mod More Game Modes (1 Alpha, 2 Beta, 0 inconnu).</summary>
         private static int Alignment(int slot)
         {
             if (turnedAlpha.Contains(slot)) return 1;

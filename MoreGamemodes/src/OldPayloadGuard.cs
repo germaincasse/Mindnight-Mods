@@ -6,7 +6,7 @@ using UnityEngine;
 namespace MoreGamemodes
 {
     /// <summary>
-    /// L'ancien mod "Payload" (devenu More Gamemodes) encore installe, par exemple par un ancien launcher : charge en
+    /// L'ancien mod "Payload" (devenu More Game Modes) encore installe, par exemple par un ancien launcher : charge en
     /// meme temps que nous, il patcherait les memes choses (lobby, chat, debut de partie). On le neutralise : ses patchs
     /// sont retires, son composant arrete, sa ligne "loaded" effacee, et son fichier renomme pour qu'il ne se recharge
     /// plus (un launcher a jour supprime aussi l'ancien dossier).
@@ -40,8 +40,8 @@ namespace MoreGamemodes
                     File.Move(path, off);
                 }
             }
-            catch (System.Exception e) { Plugin.Log.LogWarning("More Gamemodes: could not set the old Payload mod aside: " + e.Message); }
-            Plugin.Log.LogWarning("More Gamemodes: the old Payload mod (now part of More Gamemodes) was also installed. It has been turned off; update the launcher to remove it.");
+            catch (System.Exception e) { Plugin.Log.LogWarning("More Game Modes: could not set the old Payload mod aside: " + e.Message); }
+            Plugin.Log.LogWarning("More Game Modes: the old Payload mod (now part of More Game Modes) was also installed. It has been turned off; update the launcher to remove it.");
         }
     }
 }

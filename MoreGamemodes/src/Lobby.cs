@@ -29,7 +29,7 @@ namespace MoreGamemodes
             public string Label;
             public GameMode Server;
             public int Min, Max;
-            public string OnText, OffText;
+            public string OnText, OffText; // annonces en clair des premieres versions, encore lues : ne pas les modifier
             public System.Func<int, string> Description;
         }
 
@@ -43,7 +43,7 @@ namespace MoreGamemodes
                 Mode = Mode.Payload, Label = "Payload", Server = GameMode.Mainframe, Min = PayloadGame.MinPlayers, Max = 8,
                 OnText = PayloadGame.Prefix + "Game mode set to Payload: MAINFRAME + the Payload role. Every player needs the More Gamemodes mod.",
                 OffText = PayloadGame.Prefix + "Payload mode is off.",
-                Description = n => "MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie. 7 or 8 players, everyone needs More Gamemodes."
+                Description = n => "MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie. 7 or 8 players, everyone needs More Game Modes."
                     + Warning(n, PayloadGame.MinPlayers, 8),
             },
             new Def
@@ -52,7 +52,7 @@ namespace MoreGamemodes
                 OnText = AlphasGame.Prefix + "Game mode set to Alphas: DEFAULT + Alpha / Beta alignments. Every player needs the More Gamemodes mod.",
                 OffText = AlphasGame.Prefix + "Alphas mode is off.",
                 Description = n => "<color=#8C8C8C>(experimental)</color> DEFAULT + " + AlphaArt.Word(true) + " / " + AlphaArt.Word(false) + ": Alpha hackers hack, Beta hackers secure. "
-                    + "5 to 7 players, everyone needs More Gamemodes."
+                    + "5 to 7 players, everyone needs More Game Modes."
                     + (n >= AlphasGame.MinPlayers && n <= AlphasGame.MaxPlayers ? "\n" + n + " players: " + AlphasGame.CompositionText(n, true) + "." : Warning(n, AlphasGame.MinPlayers, AlphasGame.MaxPlayers)),
             },
         };
@@ -105,10 +105,10 @@ namespace MoreGamemodes
                     + "From 7 players, the Scriptie (hacker) is unknown to the other hackers.";
             }
             if (label == "Payload") return "PAYLOAD: MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie without knowing which is which. "
-                + "7 or 8 players, everyone needs the More Gamemodes mod.";
+                + "7 or 8 players, everyone needs the More Game Modes mod.";
             if (label == "Alphas") return "ALPHAS: DEFAULT where everyone is Alpha or Beta. Alpha hackers always hack. Beta hackers secure, and may hack only "
                 + "without an Alpha teammate on the node (any node of 3+, or a 2-player node once 2 are secured), turning Alpha. "
-                + "5 to 7 players (bots fill up to 5), everyone needs the More Gamemodes mod.";
+                + "5 to 7 players (bots fill up to 5), everyone needs the More Game Modes mod.";
             return label;
         }
 
@@ -345,7 +345,7 @@ namespace MoreGamemodes
         {
             if (NetworkManager.Instance == null) return;
             NetworkManager.Instance.Send(new LobbyMessagePacket { Message = lobbyCodec.Encode((byte)LobbyKind.Mode, (byte)m, 0) });
-            Plugin.Log.LogInfo("More Gamemodes: lobby mode sent (" + m + ").");
+            Plugin.Log.LogInfo("More Game Modes: lobby mode sent (" + m + ").");
         }
     }
 
@@ -395,7 +395,10 @@ namespace MoreGamemodes
         private static void Postfix(Dropdown __instance) => Plugin.Safe("lobby mode greyed", () => Lobby.OnDropdownShown(__instance));
     }
 
-    /// <summary>"/payload" et "/alphas" en partie : envoient "!payload" / "!alphas" (relance chez tout le monde).</summary>
+    /// <summary>
+    /// "/payload" et "/alphas" en partie : envoient "!payload" / "!alphas" (relance chez tout le monde). Hors d'une partie
+    /// de ce mode, rien ne part.
+    /// </summary>
     [HarmonyPatch(typeof(PlayManager), nameof(PlayManager.SendChatOrCommand))]
     internal static class Patch_SlashRetry
     {
@@ -404,7 +407,12 @@ namespace MoreGamemodes
             string t = text?.Trim().ToLowerInvariant();
             string send = t == "/payload" ? PayloadGame.RetryCommand : t == "/alphas" ? AlphasGame.RetryCommand : null;
             if (send == null) return true;
-            Plugin.Safe("slash retry", () => NetworkManager.Instance?.SendChat(send));
+            Plugin.Safe("slash retry", () =>
+            {
+                bool payload = send == PayloadGame.RetryCommand;
+                if (payload ? PayloadGame.CanRetry : AlphasGame.CanRetry) NetworkManager.Instance?.SendChat(send);
+                else ChatOut.System(payload ? "This is not a Payload game." : "This is not an Alphas game.");
+            });
             return false;
         }
     }

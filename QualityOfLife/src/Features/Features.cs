@@ -20,6 +20,7 @@ namespace QualityOfLife
             Safe("vote history", () => VoteHistoryView.Attach(pm));
             Safe("nodes", NodePips.Refresh);
             Safe("timer", () => GameTimer.Attach(pm));
+            Safe("time limit", () => TimeLimit.Attach(pm));
             Safe("game mode", () => GameModeBadge.Attach(pm));
             Safe("pause menu button", () => MenuButtons.InjectPauseMenu(pm)); // utile si MOD PAUSE MENU est desactive
         }
@@ -39,6 +40,7 @@ namespace QualityOfLife
                 ChatResize.Detach();
                 VoteHistoryView.Detach();
                 GameTimer.Detach();
+                TimeLimit.Detach();
                 GameModeBadge.Detach();
                 ExportFeature.Detach();
                 PlayersFeature.Detach();
@@ -65,11 +67,13 @@ namespace QualityOfLife
         public static void Tick()
         {
             Safe("timer tick", GameTimer.Tick, once: true);
+            Safe("time limit tick", TimeLimit.Tick, once: true);
             Safe("game mode tick", GameModeBadge.Tick, once: true);
             Safe("vote history tick", VoteHistoryView.Tick, once: true);
             Safe("esc", InputGuard.HandleEscape, once: true);
             Safe("pause menu", PauseMenu.Tick, once: true);
             Safe("popup tick", NotesPopup.Tick, once: true);
+            Safe("hammer tick", Hammer.Tick, once: true);
             Safe("sandbox", Sandbox.Tick, once: true);
             Safe("sandbox buttons", SandboxButtons.Tick, once: true);
             Safe("badge", ModBadge.Tick, once: true);

@@ -174,6 +174,21 @@ namespace MindnightModsLauncher
             ".bbbbbbbb.",
         };
 
+        /// <summary>Une partie seulement des cases est cochee.</summary>
+        public static readonly string[] CheckSome =
+        {
+            ".bbbbbbbb.",
+            "bddddddddb",
+            "bddddddddb",
+            "bddddddddb",
+            "bdggggggdb",
+            "bdggggggdb",
+            "bddddddddb",
+            "bddddddddb",
+            "bddddddddb",
+            ".bbbbbbbb.",
+        };
+
         public static readonly string[] CheckOff =
         {
             ".bbbbbbbb.",

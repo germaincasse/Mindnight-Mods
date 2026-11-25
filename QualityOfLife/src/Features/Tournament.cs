@@ -19,7 +19,7 @@ using UnityEngine.UI;
 namespace QualityOfLife
 {
     /// <summary>
-    /// Mods que l'hote peut interdire (bit de chaque mod dans les messages, a ne jamais changer). More Gamemodes n'en fait
+    /// Mods que l'hote peut interdire (bit de chaque mod dans les messages, a ne jamais changer). More Game Modes n'en fait
     /// pas partie : il n'agit que si le lobby joue un de ses modes.
     /// </summary>
     internal enum ModBan { OtherMods = 1 }
@@ -35,8 +35,9 @@ namespace QualityOfLife
     internal static class Tournament
     {
         public const string Prefix = "[QOL] ";
-        private const byte KindRules = 1;
-        private static readonly QolCodec codec = new QolCodec(Prefix, "REDACTED", KindRules);
+        // 1 : regles des versions <= 0.6.3 (encore lues) ; 2 : reserve ; 3 : toutes les options de l'hote
+        private const byte KindRules = 1, KindOptions = 3;
+        private static readonly QolCodec codec = new QolCodec(Prefix, "REDACTED", KindOptions);
 
         private const string MoreGamemodesGuid = "plimpton.mindnight.moregamemodes";
 
@@ -56,17 +57,36 @@ namespace QualityOfLife
 
         public static readonly Dictionary<Ban, string> Labels = new Dictionary<Ban, string>
         {
-            [Ban.PlayerNumbers] = "PLAYER NUMBERS",
-            [Ban.HammerIcon] = "HAMMER ICON",
-            [Ban.NodePips] = "NODE TEAM PIPS",
-            [Ban.GameTimer] = "GAME TIMER",
-            [Ban.GameMode] = "GAME MODE",
-            [Ban.DetailedVotes] = "DETAILED VOTE HISTORY",
-            [Ban.ChatTimestamps] = "CHAT TIMESTAMPS",
-            [Ban.ChatTextSize] = "CHAT TEXT SIZE",
-            [Ban.ChatResize] = "CHAT RESIZE",
-            [Ban.NotesAndTags] = "PLAYER NOTES AND TAGS",
-            [Ban.ChatFilter] = "CHAT FILTER BY PLAYER",
+            // pas de virgule : elles separent les noms dans le fichier de regles
+            [Ban.PlayerNumbers] = "Showing the player positions",
+            [Ban.HammerIcon] = "Showing the hammer icon",
+            [Ban.NodePips] = "Showing who went on each node",
+            [Ban.GameTimer] = "Showing the game timer",
+            [Ban.GameMode] = "Showing the game mode",
+            [Ban.DetailedVotes] = "Showing every proposal in the vote history",
+            [Ban.ChatTimestamps] = "Showing the chat timestamps",
+            [Ban.ChatTextSize] = "Changing the chat text size",
+            [Ban.ChatResize] = "Resizing the chat",
+            [Ban.NotesAndTags] = "Taking notes and putting tags on players",
+            [Ban.ChatFilter] = "Filtering the chat by player",
+        };
+
+        // Anciens noms, encore lus dans les fichiers de regles deja exportes
+        private static readonly Dictionary<string, Ban> oldLabels = new Dictionary<string, Ban>
+        {
+            ["PLAYER NUMBERS"] = Ban.PlayerNumbers,
+            ["PLAYER POSITION"] = Ban.PlayerNumbers,
+            ["HAMMER ICON"] = Ban.HammerIcon,
+            ["NODE TEAM PIPS"] = Ban.NodePips,
+            ["GAME TIMER"] = Ban.GameTimer,
+            ["GAME MODE"] = Ban.GameMode,
+            ["DETAILED VOTE HISTORY"] = Ban.DetailedVotes,
+            ["BETTER VOTE HISTORY"] = Ban.DetailedVotes,
+            ["CHAT TIMESTAMPS"] = Ban.ChatTimestamps,
+            ["CHAT TEXT SIZE"] = Ban.ChatTextSize,
+            ["CHAT RESIZE"] = Ban.ChatResize,
+            ["PLAYER NOTES AND TAGS"] = Ban.NotesAndTags,
+            ["CHAT FILTER BY PLAYER"] = Ban.ChatFilter,
         };
 
         public static readonly Dictionary<Ban, string> Hints = new Dictionary<Ban, string>
@@ -87,7 +107,12 @@ namespace QualityOfLife
         /// <summary>Mods qui ne font pas partie de PlimpMods.</summary>
         public static readonly Dictionary<ModBan, string> ModLabels = new Dictionary<ModBan, string>
         {
-            [ModBan.OtherMods] = "OTHER MODS",
+            [ModBan.OtherMods] = "Using other mods",
+        };
+
+        private static readonly Dictionary<string, ModBan> oldModLabels = new Dictionary<string, ModBan>
+        {
+            ["OTHER MODS"] = ModBan.OtherMods,
         };
 
         public static readonly Dictionary<ModBan, string> ModHints = new Dictionary<ModBan, string>
@@ -176,9 +201,11 @@ namespace QualityOfLife
             TournamentPanel.Close();
             if (Game.Restored && Game.S != null) SetActive(Game.S.Bans, Game.S.BanMods, false);
             else SetActive(0, 0, false);
-            bool host = Sandbox.Active || (lobbyHost && CountryFlags.LastMatchType == MatchType.Custom);
-            int bans = HostBans.Value & AllMask, mods = HostModBans.Value & AllModsMask;
-            if (host && (bans != 0 || mods != 0) && !Game.Restored) Plugin.Instance.StartCoroutine(SendRules(pm, bans, mods));
+            bool custom = CountryFlags.LastMatchType == MatchType.Custom;
+            TimeLimit.OnGameInit(custom);
+            bool host = Sandbox.Active || (lobbyHost && custom);
+            int bans = HostBans.Value & AllMask, mods = HostModBans.Value & AllModsMask, minutes = TimeLimit.Minutes;
+            if (host && (bans != 0 || mods != 0 || minutes != 0) && !Game.Restored) Plugin.Instance.StartCoroutine(SendRules(pm, bans, mods, minutes));
         }
 
         public static void OnGameExit()
@@ -186,23 +213,32 @@ namespace QualityOfLife
             if (Active != 0 || ActiveMods != 0) SetActive(0, 0, false);
         }
 
-        private static IEnumerator SendRules(PlayManager pm, int bans, int mods)
+        private static IEnumerator SendRules(PlayManager pm, int bans, int mods, int minutes)
         {
             yield return new WaitForSeconds(0.8f);
             var nm = NetworkManager.Instance;
             if (PlayManager.Instance != pm || nm == null || nm.gameSession == null) yield break;
             while (Time.time - nm.gameSession.lastChatSend < 0.35f) yield return null;
-            nm.SendChat(Encode(bans, mods));
-            Plugin.Log.LogInfo("Tournament rules sent: banned " + Describe(bans, mods) + ".");
+            nm.SendChat(Encode(bans, mods, minutes));
+            Plugin.Log.LogInfo("Tournament rules sent: banned " + Describe(bans, mods) + ". Time limit: " + TimeLimit.Format(minutes) + ".");
         }
 
-        private static string Encode(int bans, int mods) =>
-            codec.Encode(KindRules, (byte)(bans & 0xFF), (byte)((bans >> 8) & 0xFF), (byte)(mods & 0xFF), 0);
+        /// <summary>Fonctions interdites sur 13 bits, mods sur 3, limite de temps en minutes sur 16.</summary>
+        private static string Encode(int bans, int mods, int minutes) =>
+            codec.Encode(KindOptions, (byte)(bans & 0xFF), (byte)(((bans >> 8) & 0x1F) | ((mods & 7) << 5)), (byte)(minutes & 0xFF), (byte)((minutes >> 8) & 0xFF));
 
-        private static bool Decode(string message, out int bans, out int mods)
+        private static bool Decode(string message, out int bans, out int mods, out int minutes)
         {
-            bans = mods = 0;
-            if (!codec.Decode(message, out byte kind, out byte d0, out byte d1, out byte d2, out _) || kind != KindRules) return false;
+            bans = mods = minutes = 0;
+            if (!codec.Decode(message, out byte kind, out byte d0, out byte d1, out byte d2, out byte d3)) return false;
+            if (kind == KindOptions)
+            {
+                bans = d0 | ((d1 & 0x1F) << 8);
+                mods = d1 >> 5;
+                minutes = d2 | (d3 << 8);
+                return true;
+            }
+            if (kind != KindRules) return false;
             bans = d0 | (d1 << 8);
             mods = d2;
             return true;
@@ -212,8 +248,12 @@ namespace QualityOfLife
         public static bool OnChat(ReceiveChatPacket packet)
         {
             if (packet?.Message == null || !packet.Message.StartsWith(Prefix)) return false;
-            if (!codec.Decode(packet.Message, out _, out _, out _, out _, out _)) return false;
-            if (Decode(packet.Message, out int bans, out int mods)) SetActive(bans, mods, true);
+            if (!codec.Decode(packet.Message, out _, out _, out _, out _, out _)) return QolCodec.BrokenByEmoji(packet.Message);
+            if (Decode(packet.Message, out int bans, out int mods, out int minutes))
+            {
+                SetActive(bans, mods, true);
+                TimeLimit.SetActive(minutes);
+            }
             return true;
         }
 
@@ -224,8 +264,13 @@ namespace QualityOfLife
             for (int i = packet.Chat.Count - 1; i >= 0; i--)
             {
                 var m = packet.Chat[i];
-                if (m?.Message == null || !m.Message.StartsWith(Prefix) || !codec.Decode(m.Message, out _, out _, out _, out _, out _)) continue;
-                if (Decode(m.Message, out int bans, out int mods)) SetActive(bans, mods, false);
+                if (m?.Message == null || !m.Message.StartsWith(Prefix)) continue;
+                if (!codec.Decode(m.Message, out _, out _, out _, out _, out _) && !QolCodec.BrokenByEmoji(m.Message)) continue;
+                if (Decode(m.Message, out int bans, out int mods, out int minutes))
+                {
+                    SetActive(bans, mods, false);
+                    TimeLimit.SetActive(minutes);
+                }
                 packet.Chat.RemoveAt(i);
             }
         }
@@ -270,6 +315,7 @@ namespace QualityOfLife
                 UIKit.Tooltip(lobbyButton.gameObject, "Quality Of Life features and mods allowed in the games of this lobby (tournament rules)");
             }
             RefreshLobbyButton();
+            TimeLimit.OnLobbyReset(screen, id, lobbyHost);
         }
 
         public static void RefreshLobbyButton()
@@ -283,7 +329,7 @@ namespace QualityOfLife
         }
 
         /// <summary>Annonce codee des regles dans le chat du lobby, une seconde apres le dernier changement.</summary>
-        private static void ScheduleLobbySend()
+        public static void ScheduleLobbySend()
         {
             sendAt = Time.unscaledTime + 1f;
             if (sendScheduled || Plugin.Instance == null) return;
@@ -296,7 +342,7 @@ namespace QualityOfLife
             while (Time.unscaledTime < sendAt) yield return null;
             sendScheduled = false;
             if (!lobbyHost || NetworkManager.Instance == null || PlayManager.Instance != null) yield break;
-            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = Encode(HostBans.Value & AllMask, HostModBans.Value & AllModsMask) });
+            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = Encode(HostBans.Value & AllMask, HostModBans.Value & AllModsMask, TimeLimit.LobbyMinutes) });
             Plugin.Log.LogInfo("Tournament rules announced in the lobby.");
         }
 
@@ -304,11 +350,12 @@ namespace QualityOfLife
         public static bool OnLobbyMessage(LobbyMessagePacket packet)
         {
             if (packet?.Message == null || !packet.Message.StartsWith(Prefix)) return false;
-            if (!Decode(packet.Message, out int bans, out int mods)) return false;
+            if (!Decode(packet.Message, out int bans, out int mods, out int minutes)) return false;
             if (packet.Sender != null && packet.Sender.Host && !lobbyHost)
             {
                 lobbyBans = bans;
                 lobbyModBans = mods;
+                TimeLimit.OnAnnounced(minutes);
                 RefreshLobbyButton();
                 TournamentPanel.RefreshIfOpen();
             }
@@ -348,7 +395,7 @@ namespace QualityOfLife
                 Directory.CreateDirectory(ExportFeature.Folder);
                 var sb = new StringBuilder();
                 sb.AppendLine("Quality Of Life tournament rules (PlimpMods).");
-                sb.AppendLine("Hosts: put this file in Documents/MINDNIGHT QualityOfLife, then click IMPORT in the QoL Rules window of your custom lobby.");
+                sb.AppendLine("Hosts: put this file in Documents/MINDNIGHT QualityOfLife, then click Import in the QoL Rules window of your custom lobby.");
                 sb.AppendLine();
                 sb.AppendLine("Banned features: " + Names(Labels, HostBans.Value));
                 sb.AppendLine("Banned mods: " + Names(ModLabels, HostModBans.Value));
@@ -385,12 +432,18 @@ namespace QualityOfLife
                     string key = line.Substring(0, colon).Trim().ToLowerInvariant();
                     var items = line.Substring(colon + 1).Split(',').Select(x => x.Trim().ToUpperInvariant()).ToList();
                     if (key == "banned features")
-                        foreach (var kv in Labels) { if (items.Contains(kv.Value)) bans |= Bit(kv.Key); }
+                    {
+                        foreach (var kv in Labels) if (items.Contains(kv.Value.ToUpperInvariant())) bans |= Bit(kv.Key);
+                        foreach (var kv in oldLabels) if (items.Contains(kv.Key)) bans |= Bit(kv.Value);
+                    }
                     else if (key == "banned mods")
-                        foreach (var kv in ModLabels) { if (items.Contains(kv.Value)) mods |= Bit(kv.Key); }
+                    {
+                        foreach (var kv in ModLabels) if (items.Contains(kv.Value.ToUpperInvariant())) mods |= Bit(kv.Key);
+                        foreach (var kv in oldModLabels) if (items.Contains(kv.Key)) mods |= Bit(kv.Value);
+                    }
                 }
                 SetHost(bans, mods);
-                Toast.Show("Rules imported: banned " + Describe(bans, mods) + ".", 6f);
+                Toast.Show("Rules imported. Banned: " + Describe(bans, mods) + ".", 6f);
             }
             catch (Exception e) { Toast.Show("Could not read the rules file: " + e.Message, 7f); }
         }
@@ -399,7 +452,7 @@ namespace QualityOfLife
     /// <summary>Fenetre des regles : une case par fonction et par mod (cochee = autorisee). Lecture seule hors hote.</summary>
     internal static class TournamentPanel
     {
-        private const float RowHeight = 30f;
+        private const float RowHeight = 36f;
         private static RectTransform blocker;
         private static Text title, intro, hint;
         private static RectTransform hostButtons, guestButtons;
@@ -416,7 +469,7 @@ namespace QualityOfLife
         {
             Build();
             readOnly = asGuest;
-            title.text = readOnly ? "QoL RULES (set by the host)" : "QoL RULES";
+            title.text = readOnly ? "QoL rules (set by the host)" : "QoL rules";
             intro.text = readOnly
                 ? "Quality Of Life features and mods allowed in the games of this lobby."
                 : "Quality Of Life features and mods allowed in the games of your lobby. Players with the mod get the banned ones turned off when the game starts.";
@@ -424,6 +477,7 @@ namespace QualityOfLife
             hostButtons.gameObject.SetActive(!readOnly);
             guestButtons.gameObject.SetActive(readOnly);
             Refresh();
+            OptionIcons.Refresh();
             hint.text = readOnly ? GuestHint : HostHint;
             blocker.gameObject.SetActive(true);
             blocker.SetAsLastSibling();
@@ -469,25 +523,25 @@ namespace QualityOfLife
             vl.childForceExpandHeight = false;
             panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            title = AddText(panel, "QoL RULES", 40, Theme.White, 46);
+            title = AddText(panel, "QoL rules", 40, Theme.White, 46);
             intro = AddText(panel, "", 19, Theme.TextGray, 48);
 
-            Section(panel, "QUALITY OF LIFE FEATURES");
+            Section(panel, "Quality of Life features");
             checks.Clear();
             rows.Clear();
             foreach (var kv in Tournament.Labels)
             {
                 var ban = kv.Key;
-                var check = Row(panel, kv.Value, () => Tournament.HostToggle(ban), () => Tournament.Hints[ban], out _);
+                var check = Row(panel, kv.Value, OptionIcons.KeyOf(ban), () => Tournament.HostToggle(ban), () => Tournament.Hints[ban]);
                 checks.Add(new KeyValuePair<Ban, Image>(ban, check));
             }
 
-            Section(panel, "MODS");
+            Section(panel, "Mods");
             modChecks.Clear();
             foreach (var kv in Tournament.ModLabels)
             {
                 var mod = kv.Key;
-                var check = Row(panel, kv.Value, () => Tournament.HostToggle(mod), () => Tournament.ModHints[mod], out _);
+                var check = Row(panel, kv.Value, OptionIcons.OtherMods, () => Tournament.HostToggle(mod), () => Tournament.ModHints[mod]);
                 modChecks.Add(new KeyValuePair<ModBan, Image>(mod, check));
             }
 
@@ -501,15 +555,15 @@ namespace QualityOfLife
             hb.childForceExpandWidth = true;
             hb.childForceExpandHeight = false;
             var line1 = ButtonLine(hostButtons);
-            UIKit.GameButton(line1, "BanAll", "BAN ALL MODS", 22, () => { Tournament.HostBanAll(); Refresh(); });
-            UIKit.GameButton(line1, "AllowAll", "ALLOW ALL", 22, () => { Tournament.HostAllowAll(); Refresh(); });
+            UIKit.GameButton(line1, "BanAll", "Ban all mods", 22, () => { Tournament.HostBanAll(); Refresh(); });
+            UIKit.GameButton(line1, "AllowAll", "Allow all", 22, () => { Tournament.HostAllowAll(); Refresh(); });
             var line2 = ButtonLine(hostButtons);
-            UIKit.GameButton(line2, "Export", "EXPORT", 22, Tournament.ExportRules);
-            UIKit.GameButton(line2, "Import", "IMPORT", 22, () => { Tournament.ImportRules(); Refresh(); });
-            UIKit.GameButton(line2, "Done", "DONE", 22, Close);
+            UIKit.GameButton(line2, "Export", "Export", 22, Tournament.ExportRules);
+            UIKit.GameButton(line2, "Import", "Import", 22, () => { Tournament.ImportRules(); Refresh(); });
+            UIKit.GameButton(line2, "Done", "Done", 22, Close);
 
             guestButtons = ButtonLine(panel);
-            UIKit.GameButton(guestButtons, "Close", "CLOSE", 22, Close);
+            UIKit.GameButton(guestButtons, "Close", "Close", 22, Close);
 
             blocker.gameObject.SetActive(false);
         }
@@ -533,7 +587,7 @@ namespace QualityOfLife
             t.alignment = TextAnchor.LowerLeft;
         }
 
-        private static Image Row(RectTransform parent, string text, Action toggle, Func<string> rowHint, out Text label)
+        private static Image Row(RectTransform parent, string text, string icon, Action toggle, Func<string> rowHint)
         {
             var row = UIKit.FlatButton(parent, "Row_" + text, null, 0, Color.white, Theme.White, () =>
             {
@@ -552,8 +606,9 @@ namespace QualityOfLife
             row.gameObject.AddComponent<LayoutElement>().preferredHeight = RowHeight;
             var check = UIKit.Image(row.transform, "Check", PixelArt.Checkbox(true), Color.white);
             check.rectTransform.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(6, 0), new Vector2(20, 20));
-            label = UIKit.Text(row.transform, "Label", text, 24, Theme.White, TextAnchor.MiddleLeft);
-            label.rectTransform.Stretch(38, 0, 0, 0);
+            OptionIcons.Add(row.transform, icon, 38f + OptionIcons.WideSlot / 2f);
+            var label = UIKit.Text(row.transform, "Label", text, 24, Theme.White, TextAnchor.MiddleLeft);
+            label.rectTransform.Stretch(38f + OptionIcons.WideSlot + OptionIcons.Gap, 0, 0, 0);
             var hover = row.gameObject.AddComponent<QolHover>();
             hover.OnEnter = () => { if (hint != null) hint.text = rowHint(); };
             hover.OnExit = () => { if (hint != null) hint.text = readOnly ? GuestHint : HostHint; };
@@ -588,7 +643,7 @@ namespace QualityOfLife
     }
 
     /// <summary>
-    /// Messages codes de QoL, "[QOL] XXXXXXXXXXXXXXXX" : meme format que ceux de More Gamemodes (16 caracteres, un
+    /// Messages codes de QoL, "[QOL] XXXXXXXXXXXXXXXX" : meme format que ceux de More Game Modes (16 caracteres, un
     /// type et quatre octets masques par une cle), avec une cle propre. Le but est qu'ils soient illisibles, pas incassables.
     /// </summary>
     internal sealed class QolCodec
@@ -599,6 +654,12 @@ namespace QualityOfLife
         private readonly string prefix, key;
         private readonly byte maxKind;
 
+        private static readonly System.Text.RegularExpressions.Regex broken =
+            new System.Text.RegularExpressions.Regex(@"^\[QOL\]\s+(?=.*<sprite)(?:[0-9A-Z]|<sprite[^>]*>){8,}\s*$");
+
+        /// <summary>Message code d'une ancienne version ou le serveur a glisse un emoji : illisible, mais a cacher.</summary>
+        public static bool BrokenByEmoji(string message) => message != null && broken.IsMatch(message);
+
         public QolCodec(string prefix, string sharedKey, byte maxKind)
         {
             this.prefix = prefix;
@@ -606,7 +667,20 @@ namespace QualityOfLife
             this.maxKind = maxKind;
         }
 
+        /// <summary>
+        /// Le serveur remplace certaines suites de caracteres par un emoji ("X3", "XO"...), ce qui rend le message illisible :
+        /// on retire au sort jusqu'a obtenir un code sans X (les autres emojis contiennent tous un signe).
+        /// </summary>
         public string Encode(byte kind, byte d0, byte d1, byte d2, byte d3)
+        {
+            while (true)
+            {
+                string code = EncodeOnce(kind, d0, d1, d2, d3);
+                if (code.IndexOf('X', prefix.Length) < 0) return code;
+            }
+        }
+
+        private string EncodeOnce(byte kind, byte d0, byte d1, byte d2, byte d3)
         {
             var nonce = new byte[4];
             rng.NextBytes(nonce);

@@ -26,7 +26,7 @@ namespace QualityOfLife
         private static readonly ModInfoRow[] Mods =
         {
             new ModInfoRow { Id = "QualityOfLife", Name = "Quality Of Life", Folder = "QualityOfLife", File = "QualityOfLife.dll", ApiType = "QualityOfLife.Plugin" },
-            new ModInfoRow { Id = "MoreGamemodes", Name = "More Gamemodes", Folder = "MoreGamemodes", File = "MoreGamemodes.dll", ApiType = "MoreGamemodes.Api" },
+            new ModInfoRow { Id = "MoreGamemodes", Name = "More Game Modes", Folder = "MoreGamemodes", File = "MoreGamemodes.dll", ApiType = "MoreGamemodes.Api" },
         };
 
         // Renommages qui n'ont pas pu se faire tout de suite (fichier occupe) : refaits a la fermeture du jeu.

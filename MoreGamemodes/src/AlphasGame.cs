@@ -272,14 +272,29 @@ namespace MoreGamemodes
             if (AllAcked(pm))
                 return Prefix + "Alphas mode is ready: " + CompositionText(pm.GuysList.Count, false) + "."
                     + (HasBots(pm) ? " Bots don't follow the alignment rules." : "");
-            return ChatOut.Fit(Prefix + "Alphas mode is not ready. No answer from ", "", missing, " (no More Gamemodes mod?). Type " + RetryCommand + " to retry.");
+            return ChatOut.Fit(Prefix + "Alphas mode is not ready. No answer from ", "", missing, " (no More Game Modes mod?). Type " + RetryCommand + " to retry.");
         }
 
-        /// <summary>"!alphas" (ou "/alphas") : relance la distribution. Sans effet si elle a reussi.</summary>
+        // Partie ou le mod d'un autre joueur a distribue des alignements (pour qui a rate l'annonce du lobby)
+        private static PlayManager heardIn;
+
+        /// <summary>Est-ce une partie Alphas ? (lobby en mode Alphas, ou mod d'un autre joueur qui a distribue)</summary>
+        public static bool CanRetry
+        {
+            get
+            {
+                var pm = PlayManager.Instance;
+                if (pm == null || !DefaultCustom(pm)) return false;
+                if (!SandboxBridge.AlphasSelected && Lobby.LastPublic && HasBots(pm)) return false; // bots : mode refuse au debut
+                return On(pm) || Applies(pm) || heardIn == pm;
+            }
+        }
+
+        /// <summary>"!alphas" (ou "/alphas") : relance la distribution. Sans effet hors partie Alphas ou si elle a reussi.</summary>
         private static void Retry()
         {
             var pm = PlayManager.Instance;
-            if (!DefaultCustom(pm) || !CountOk(pm) || (On(pm) && AllAcked(pm)) || Time.time - lastStart < 8f) return;
+            if (!CanRetry || !CountOk(pm) || (On(pm) && AllAcked(pm)) || Time.time - lastStart < 8f) return;
             // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
             if (!On(pm)) Begin(pm, PayloadGame.KeyOf(pm));
             ackedMask = -1;
@@ -298,7 +313,9 @@ namespace MoreGamemodes
                 return;
             }
             var pm = PlayManager.Instance;
-            if (!On(pm) || !codec.Decode(packet.Message, out byte k, out byte d0, out byte d1)) return;
+            if (pm == null || !codec.Decode(packet.Message, out byte k, out byte d0, out byte d1)) return;
+            if ((Kind)k == Kind.Assign) heardIn = pm;
+            if (!On(pm)) return;
             int data = d0 | (d1 << 8);
             switch ((Kind)k)
             {

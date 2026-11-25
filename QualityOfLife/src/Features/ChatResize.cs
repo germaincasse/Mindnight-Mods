@@ -76,6 +76,10 @@ namespace QualityOfLife
             "ggggg....",
         };
 
+        /// <summary>Dessin de la poignee.</summary>
+        public static Sprite Icon() => PixelArt.Build("icon_resize", IconRows,
+            new System.Collections.Generic.Dictionary<char, Color32> { ['g'] = new Color32(170, 170, 170, 255) });
+
         public static void Attach(PlayManager pm)
         {
             Detach();
@@ -101,8 +105,7 @@ namespace QualityOfLife
 
             var bg = UIKit.Image(go.transform, "QolChatResize", Theme.GameSprite("whitepixel"), Theme.TabIdle, true);
             handle = bg.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(1f, 0f), Vector2.zero, new Vector2(24f, 24f));
-            var pal = new System.Collections.Generic.Dictionary<char, Color32> { ['g'] = new Color32(170, 170, 170, 255) };
-            var icon = UIKit.Image(handle, "Icon", PixelArt.Build("icon_resize", IconRows, pal), Color.white);
+            var icon = UIKit.Image(handle, "Icon", Icon(), Color.white);
             icon.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(18f, 18f));
             bg.gameObject.AddComponent<QolChatResizer>();
             UIKit.Tooltip(bg.gameObject, "Drag to resize the chat. Double-click to reset.");

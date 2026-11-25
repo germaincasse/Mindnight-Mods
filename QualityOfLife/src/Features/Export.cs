@@ -106,7 +106,8 @@ namespace QualityOfLife
 
     internal static class ExportWriter
     {
-        private static readonly Regex CodedMessage = new Regex(@"^\[(ALPHAS|PAYLOAD|MG|QOL)\]\s+[0-9A-Z]{16}$");
+        // (une ancienne version pouvait y laisser un emoji du serveur : "X3" remplace par un sprite, ":emoji_...:" ici)
+        private static readonly Regex CodedMessage = new Regex(@"^\[(ALPHAS|PAYLOAD|MG|QOL)\]\s+([0-9A-Z]{16}|(?=.*:emoji_)(?:[0-9A-Z]|:emoji_\w+:){8,})$");
 
         public static string Write()
         {
@@ -136,7 +137,8 @@ namespace QualityOfLife
             foreach (var p in s.Players.OrderBy(x => x.Number))
             {
                 string role = roles.TryGetValue(p.Slot, out var rr) ? rr : "";
-                string tag = p.Tag > 0 ? "tag: " + Tags.Get(p.Tag).Label : "";
+                string tags = Traits.Describe(p);
+                string tag = tags.Length > 0 ? "tags: " + tags : "";
                 sb.AppendLine($"  {p.Number,2}. {p.Name,-22} {role,-9} {tag}".TrimEnd());
             }
             sb.AppendLine();
@@ -167,7 +169,7 @@ namespace QualityOfLife
             sb.AppendLine("CHAT");
             foreach (var line in s.Chat)
             {
-                // messages codes du mod More Gamemodes ("[ALPHAS] XXXX..."), illisibles : pas dans l'export
+                // messages codes du mod More Game Modes ("[ALPHAS] XXXX..."), illisibles : pas dans l'export
                 if (CodedMessage.IsMatch(Strip(line.Message).Trim())) continue;
                 string clock = line.TimeKnown ? new DateTime(line.UtcTicks, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm:ss") : "--:--:--";
                 string rel = line.TimeKnown && s.StartUtcTicks != 0 && line.UtcTicks >= s.StartUtcTicks
@@ -187,8 +189,9 @@ namespace QualityOfLife
             }
             foreach (var p in s.Players.OrderBy(x => x.Number))
             {
-                if (string.IsNullOrEmpty(p.Notes) && p.Tag == 0) continue;
-                sb.AppendLine($"  {p.Number}. {p.Name}{(p.Tag > 0 ? " [" + Tags.Get(p.Tag).Label + "]" : "")}:");
+                string tags = Traits.Describe(p);
+                if (string.IsNullOrEmpty(p.Notes) && tags.Length == 0) continue;
+                sb.AppendLine($"  {p.Number}. {p.Name}{(tags.Length > 0 ? " [" + tags + "]" : "")}:");
                 if (!string.IsNullOrEmpty(p.Notes))
                     foreach (var l in p.Notes.Split('\n')) sb.AppendLine("    " + l.TrimEnd('\r'));
             }

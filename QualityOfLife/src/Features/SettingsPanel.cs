@@ -48,7 +48,17 @@ namespace QualityOfLife
         private static readonly List<Text> rowLabels = new List<Text>();
         private static readonly List<Color> rowLabelColors = new List<Color>();
         private static readonly List<Selectable> rowInputs = new List<Selectable>();
-        private const string BannedHint = "<color=#ED1C25>Banned by the host for this game</color> (tournament rules of the lobby): turned off and locked until the end of the game. Your own setting comes back after.";
+        private const string BannedNote = " <color=#ED1C25>Banned by the lobby host.</color>";
+
+        /// <summary>Aide d'une option, avec une note en rouge si l'hote du lobby l'a interdite.</summary>
+        private static string HintOf(FeatureToggle t) => t.Banned ? t.Hint + BannedNote : t.Hint;
+
+        /// <summary>Un sprite d'icone vient d'arriver (drapeau du joueur) : mis a jour si le panneau est affiche.</summary>
+        public static void RefreshIcons()
+        {
+            if (IsOpen) OptionIcons.Refresh();
+        }
+
         private static RectTransform gameBox;
         private static readonly List<KeyValuePair<Slider, Func<float>>> soundSliders = new List<KeyValuePair<Slider, Func<float>>>();
         private static bool soundChanged;
@@ -74,6 +84,7 @@ namespace QualityOfLife
             hint.text = DefaultHint;
             blocker.gameObject.SetActive(true);
             blocker.SetAsLastSibling();
+            RefreshIcons();
         }
 
         public static void Close()
@@ -178,7 +189,7 @@ namespace QualityOfLife
             hint = AddText(panel, DefaultHint, 20, Theme.TextGray, 48);
             hint.alignment = TextAnchor.MiddleCenter;
 
-            closeButton = UIKit.GameButton(panel, "Close", "CLOSE", 24, Close);
+            closeButton = UIKit.GameButton(panel, "Close", "Close", 24, Close);
             closeButton.gameObject.AddComponent<LayoutElement>().preferredHeight = 44;
 
             BuildGameBox(panel);
@@ -219,17 +230,17 @@ namespace QualityOfLife
             gameBox.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             soundBox = Frame(gameBox, "Sound");
-            AddText(soundBox, "SOUND", 28, Theme.White, 34);
+            AddText(soundBox, "Sound", 28, Theme.White, 34);
             soundSliders.Clear();
-            AddSound("MASTER", () => SoundSettings.Instance.GetMasterVol(), v => SoundSettings.Instance.SetMasterVol(v));
+            AddSound("Master", () => SoundSettings.Instance.GetMasterVol(), v => SoundSettings.Instance.SetMasterVol(v));
             AddSound("FX", () => SoundSettings.Instance.GetFXVol(), v => SoundSettings.Instance.SetFXVol(v));
-            AddSound("MUSIC", () => SoundSettings.Instance.GetMusicVol(), v => SoundSettings.Instance.SetMusicVol(v));
-            AddSound("VOICE", () => SoundSettings.Instance.GetVoiceVol(), v => SoundSettings.Instance.SetVoiceVol(v));
+            AddSound("Music", () => SoundSettings.Instance.GetMusicVol(), v => SoundSettings.Instance.SetMusicVol(v));
+            AddSound("Voice", () => SoundSettings.Instance.GetVoiceVol(), v => SoundSettings.Instance.SetVoiceVol(v));
 
             var actions = Frame(gameBox, "Actions");
-            var resume = UIKit.GameButton(actions, "Resume", "RESUME", 24, Close);
+            var resume = UIKit.GameButton(actions, "Resume", "Resume", 24, Close);
             resume.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
-            var leave = UIKit.GameButton(actions, "Leave", "LEAVE GAME", 24, LeaveGame);
+            var leave = UIKit.GameButton(actions, "Leave", "Leave game", 24, LeaveGame);
             leave.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
             gameBox.gameObject.SetActive(false);
         }
@@ -289,15 +300,8 @@ namespace QualityOfLife
         }
 
         /// <summary>Icone de l'option a cette position ; rend la place qu'elle prend (0 si l'option n'en a pas).</summary>
-        private static float AddIcon(Transform row, FeatureToggle t, float x)
-        {
-            var sprite = OptionIcons.For(t.Key);
-            if (sprite == null) return 0f;
-            var img = UIKit.Image(row, "Icon", sprite, Color.white);
-            img.preserveAspect = true;
-            img.rectTransform.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(OptionIcons.Size, OptionIcons.Size));
-            return OptionIcons.Size + 8f;
-        }
+        private static float AddIcon(Transform row, FeatureToggle t, float x) =>
+            OptionIcons.Add(row, t.Key, x + OptionIcons.Slot / 2f) ? OptionIcons.Slot + OptionIcons.Gap : 0f;
 
         /// <summary>Ligne d'option avec un vrai slider (ex. taille du texte du chat).</summary>
         private static void AddSliderRow(RectTransform parent, FeatureToggle t)
@@ -323,7 +327,7 @@ namespace QualityOfLife
             srt.sizeDelta = new Vector2(140f, -14f);
             srt.anchoredPosition = new Vector2(-72f, 0f);
             var hover = row.gameObject.AddComponent<QolHover>();
-            hover.OnEnter = () => { if (hint != null) hint.text = t.Banned ? BannedHint : t.Hint; };
+            hover.OnEnter = () => { if (hint != null) hint.text = HintOf(t); };
             hover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
             rowToggles.Add(t);
             rowChecks.Add(null);
@@ -383,7 +387,7 @@ namespace QualityOfLife
             label.rectTransform.Stretch(iconX + AddIcon(row.transform, t, iconX), 0, 0, 0);
 
             var hover = row.gameObject.AddComponent<QolHover>();
-            hover.OnEnter = () => { if (hint != null) hint.text = t.Banned ? BannedHint : t.Hint; };
+            hover.OnEnter = () => { if (hint != null) hint.text = HintOf(t); };
             hover.OnExit = () => { if (hint != null) hint.text = DefaultHint; };
 
             rowToggles.Add(t);
@@ -428,6 +432,7 @@ namespace QualityOfLife
             }
             UIKit.Tooltip(go, ModInfo.Name + " by " + ModInfo.Author + " (mod settings)");
             Plugin.Log.LogInfo("Main menu button added.");
+            Features.Safe("option icons", OptionIcons.OnMainMenu);
             Features.Safe("play menu tile", SandboxButtons.InjectPlayMenu);
         }
 

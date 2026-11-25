@@ -22,7 +22,7 @@ Windows 10/11, nothing else to install. All versions are on the [Releases page](
 2. Run it. It finds your MINDNIGHT install, sets up [BepInEx](https://github.com/BepInEx/BepInEx) (the mod loader) and downloads the mods.
 3. Click **PLAY MODDED** (it installs or updates the ticked mods, then starts the game), or **PLAY VANILLA** to play without mods. With no mod ticked, only PLAY VANILLA is offered.
 
-The launcher checks for updates every time you open it, for itself and for the mods, and always installs the latest version. You can also start the game from Steam as usual: the mods load if the last launch was modded. If your mods are older than the latest release, the game shows UPDATE REQUIRED and can't be played until you update them with the launcher. **[reset mod settings]** puts every mod setting back to its default (your notes are kept).
+The launcher checks for updates every time you open it, for itself and for the mods, and always installs the latest version. You can also start the game from Steam as usual: the mods load if the last launch was modded. If your mods are older than the latest release, the game shows UPDATE REQUIRED and can't be played until you update them with the launcher. **[reset mod settings]** puts every mod setting back to its default.
 
 Windows may warn you the first time because the launcher is not signed: click "More info" then "Run anyway".
 
@@ -43,31 +43,33 @@ Download **PlimpMods-macOS-vX.zip** or **PlimpMods-Linux-vX.zip** from the [Rele
 
 ## Quality Of Life
 
-Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (numbers, hammer, flags, node pips, timestamps, text size, timer) and the login fix can be changed there, all on one screen.
+Click the **QoL** icon in the main menu, or press **Escape** in game, to open the settings. The display options (player position, hammer, flags, node pips, timestamps, text size, timer) and the login fix can be changed there, all on one screen.
 
 **Players**
-- **Player numbers**: `1. Name`, counted from the first proposer, counter-clockwise.
-- **Right-click a player** to open their card (drag it anywhere, it remembers its place for each player; click elsewhere to close): notes, suspicion tags (sure agent, trust, like, unsure, suspect, hacker; click a tag again to remove it), an Alpha / Beta guess in Alphas games, and the nodes they went on (green = secured, red = hacked).
+- **Player position**: `1. Name`, counted from the first proposer, counter-clockwise.
+- **Right-click a player** to open their card (drag it anywhere, it remembers its place for each player; click elsewhere to close): notes, your opinion of them (one icon, from red to green: hacker, suspect, a bit sus, unsure, like, trust, agent), as many traits as you want (chaotic, silent, chatty, leader, follower, smart, rookie, emotional, stubborn, troll), an Alpha / Beta guess in Alphas games, and the nodes they went on (green = secured, red = hacked). CLEAR removes every icon. The icons show under the player's name, with a sheet of paper if you took notes on them. Notes and icons only last for the game: the next one always starts blank (they only come back if you reconnect to the same game).
 - **Hammer icon** (under the vote square) on the player who makes the last proposal of the node if nobody passes.
 - **Country flags** read from each player's public Steam profile, in lobbies and in custom games. When the names are anonymous (quick play, animal names...) no flag is shown, so nobody is identified. With shuffled nicknames, the flag follows the nickname you see, not the person behind it.
 
 **Chat**
-- **Notes tab** next to CHAT and VOTE HISTORY, for your own notes on the game.
-- **Timestamps** (optionally with seconds) and a **filter** to read a single player.
-- **Resizable chat**: drag the icon above its top right corner (double-click to reset), up to a large part of the screen; the messages use the full width. CHAT RESIZE turns it off, RESET CHAT SIZE goes back to the original size, and the chat starts at that size every time the game launches. A slider sets the **text size**.
+- **Notes tab** next to CHAT and VOTE HISTORY, for your own notes on the game (erased when it ends).
+- **Timestamps** (optionally with seconds) and a **filter** to read one player, or a discussion between two or three (click their numbers above the chat).
+- **Resizable chat**: drag the icon above its top right corner (double-click to reset), up to a large part of the screen; the messages use the full width. "Chat resize" turns it off, "Reset chat size" goes back to the original size, and the chat starts at that size every time the game launches. A slider sets the **text size**.
 - **Export** at the end of the game: a text file with players, roles, nodes, votes, the timestamped chat and your notes (saved in `Documents/MINDNIGHT QualityOfLife`).
 
 **Game**
 - **Node team pips**: next to each finished node, colored pips show who was on the team.
 - **Game timer**: total game time, kept if you disconnect and reconnect.
-- **Pause menu**: Escape opens the mod settings, with the game's sound sliders, RESUME and LEAVE GAME.
+- **Time limit**: under CREATE GAME, the host of a custom lobby can set a time limit (30 min, 1 h, 2 h, 3 h or a custom time) that the other players see. Nothing stops the game: the game timer shows the total time and a progress bar, blinks red every 30 minutes, turns red for the last 5 minutes and blinks for the last one. A short text warns at 5 minutes, at 1 minute and when no time remains, and the chat says at the end if the game finished in time. The limit is kept from game to game as long as the lobby stays together; a new lobby has none.
+- **Better vote history**: the VOTE HISTORY tab lists every proposal of every node (who proposed, the team, the votes).
+- **Pause menu**: Escape opens the mod settings, with the game's sound sliders, Resume and Leave game.
 - **Login fix**: waits for Steam to validate the login ticket before sending it, and retries more. It also tells you when Steam itself is offline (a common cause of being stuck on "Authorizing...").
-- **Offline test game**: from the PLAY menu, a fake local game with 5 to 10 bots in the game mode of your choice (DEFAULT, BLIND HACKER, MAINFRAME, plus PAYLOAD and ALPHAS when More Gamemodes is installed) that plays every phase (talk, proposals, votes, missions), to try everything without the server. Pick your role (agent, hacker, Admin, Nuker, Scriptie, Payload... depending on the mode) or leave it random. The bots talk too, and blame their team when they lose.
-- **Tournament rules**: the host of a custom lobby can ban Quality Of Life features and the mods that are not part of PlimpMods with the **QoL Rules** button (under the lobby code). The other players of the lobby see the rules (read only), and the host can EXPORT them to a file and IMPORT them, to give the same rules to every tournament host. When the game starts, the players who have the mod get those features turned off and locked (crossed out in the settings) until the end of the game. Country flags can't be banned: they only show names that are already visible.
+- **Offline test game**: from the small button of the PLAY menu, a fake local game with 5 to 10 bots in the game mode of your choice (DEFAULT, BLIND HACKER, MAINFRAME, plus PAYLOAD and ALPHAS when More Game Modes is installed) that plays every phase (talk, proposals, votes, missions), to try everything without the server. Pick your role (agent, hacker, Admin, Nuker, Scriptie, Payload... depending on the mode) or leave it random. The bots talk too, and blame their team when they lose.
+- **Tournament rules**: the host of a custom lobby can ban Quality Of Life features and the mods that are not part of PlimpMods with the **QoL Rules** button (under the lobby code). The other players of the lobby see the rules (read only), and the host can export them to a file and import them, to give the same rules to every tournament host. When the game starts, the players who have the mod get those features turned off and locked (crossed out in the settings) until the end of the game. Country flags can't be banned: they only show names that are already visible.
 
-## More Gamemodes
+## More Game Modes
 
-New game modes for custom lobbies. The game server doesn't know them: it plays a normal game, and the mods hand out the rest themselves through short coded messages in the chat. The mods read those messages but never show them; only players without the mod see them. **Every player in the lobby needs the More Gamemodes mod** (ticked by default in the launcher). The host picks the mode in the custom lobby's **GAME MODE** list; a mode is greyed out when the number of players doesn't fit.
+New game modes for custom lobbies. The game server doesn't know them: it plays a normal game, and the mods hand out the rest themselves through short coded messages in the chat. The mods read those messages but never show them; only players without the mod see them. **Every player in the lobby needs the More Game Modes mod** (ticked by default in the launcher). The host picks the mode in the custom lobby's **GAME MODE** list; a mode is greyed out when the number of players doesn't fit.
 
 ### Payload (7 or 8 players)
 
@@ -97,7 +99,7 @@ Untick a mod in the launcher, or in the game by clicking the "loaded" lines at t
 ## For developers
 
 - `QualityOfLife/`: the BepInEx 5 plugin (C#, Harmony patches, uGUI built at runtime).
-- `MoreGamemodes/`: the More Gamemodes plugin, with the Payload and Alphas game modes (works with or without QualityOfLife; with both installed, the offline test game offers PAYLOAD and ALPHAS modes).
+- `MoreGamemodes/`: the More Game Modes plugin, with the Payload and Alphas game modes (works with or without QualityOfLife; with both installed, the offline test game offers PAYLOAD and ALPHAS modes).
 - `Launcher/`: the PlimpMods launcher (WinForms, .NET Framework 4.8, no install needed; builds `PlimpMods.exe`).
 - `tools/make-release.ps1`: builds both and writes `dist/` (files + `manifest.json` with versions and SHA-256). Every build file carries its version in its name; publish them all as a GitHub release (the launcher reads `releases/latest/download/manifest.json`, which keeps its name).
 

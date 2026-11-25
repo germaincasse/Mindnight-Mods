@@ -2,8 +2,8 @@ PlimpMods: MINDNIGHT mods for Linux and Steam Deck
 ==================================================
 
 Installs BepInEx (the mod loader) and the mods into MINDNIGHT:
-  - Quality Of Life : notes and suspicion tags on players, hammer, country flags, chat tools, game timer...
-  - More Gamemodes  : the Payload and Alphas game modes for custom lobbies (every player needs it)
+  - Quality Of Life : notes and icons on players, hammer, country flags, chat tools, game timer...
+  - More Game Modes  : the Payload and Alphas game modes for custom lobbies (every player needs it)
 
 
 INSTALL
@@ -18,6 +18,7 @@ INSTALL
 4. Start Steam and MINDNIGHT. "Quality Of Life ... loaded" at the bottom of the main menu means it works.
 
 Open the launcher again any time to update, turn the mods off (vanilla), turn them back on, or uninstall.
+It updates itself and the mods every time you open it (from https://plimpmods.pages.dev).
 The windows use zenity or kdialog (present on most desktops, including the Steam Deck). Without them,
 the launcher opens in a terminal with the same steps.
 

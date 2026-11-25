@@ -277,13 +277,16 @@ namespace QualityOfLife
     /// </summary>
     public class QolInputField : InputField
     {
+        /// <summary>Champ court (un nombre) : tout est selectionne au clic, on tape par-dessus.</summary>
+        public bool SelectAllOnFocus;
+
         private bool wasFocused;
 
         // Unity selectionne tout le texte a la prise de focus : taper ecraserait la note. On place le curseur a la fin.
         protected override void LateUpdate()
         {
             base.LateUpdate();
-            if (isFocused && !wasFocused) MoveTextEnd(false);
+            if (isFocused && !wasFocused && !SelectAllOnFocus) MoveTextEnd(false);
             wasFocused = isFocused;
         }
 

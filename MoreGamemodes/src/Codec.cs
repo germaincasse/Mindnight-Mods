@@ -38,8 +38,21 @@ namespace MoreGamemodes
             return Encode(kind, d0, d1, pad[0], pad[1]);
         }
 
-        /// <summary>Meme format, les deux octets de bourrage portant des donnees.</summary>
+        /// <summary>
+        /// Meme format, les deux octets de bourrage portant des donnees. Le serveur remplace certaines suites de caracteres
+        /// par un emoji ("X3", "XO"...), ce qui rend le message illisible pour les mods : on retire au sort jusqu'a obtenir
+        /// un code sans X (les autres emojis contiennent tous un signe, absent de l'alphabet).
+        /// </summary>
         public string Encode(byte kind, byte d0, byte d1, byte d2, byte d3)
+        {
+            while (true)
+            {
+                string code = EncodeOnce(kind, d0, d1, d2, d3);
+                if (code.IndexOf('X', Prefix.Length) < 0) return code;
+            }
+        }
+
+        private string EncodeOnce(byte kind, byte d0, byte d1, byte d2, byte d3)
         {
             var nonce = new byte[4];
             rng.NextBytes(nonce);

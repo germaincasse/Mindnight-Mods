@@ -4,15 +4,17 @@
 # Le launcher lit https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/manifest.json
 # puis telecharge les fichiers de la release indiquee par "tag".
 #
-# Usage : powershell -File tools/make-release.ps1 [-Tag v2026.11.22]
+# Usage : powershell -File tools/make-release.ps1 [-Tag v7.0]
 param(
     [string]$Tag = ("v" + (Get-Date -Format "yyyy.MM.dd-HHmm")),
     # Resume court des nouveautes du mod, affiche par le launcher
-    [string]$Changes = ""
+    [string]$Changes = "",
+    # Dossier de sortie (dist/ par defaut ; utile quand le launcher de dist/ est ouvert)
+    [string]$Out = ""
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$dist = Join-Path $root "dist"
+$dist = if ($Out) { $Out } else { Join-Path $root "dist" }
 $cache = Join-Path $PSScriptRoot "cache"
 New-Item -ItemType Directory -Force $dist, $cache | Out-Null
 Get-ChildItem $dist -File | Remove-Item
@@ -64,7 +66,7 @@ $manifest = [ordered]@{
             changes = $Changes
         },
         [ordered]@{
-            id = "MoreGamemodes"; name = "More Gamemodes"; author = "Plimpton"; version = $moreGamemodesVersion
+            id = "MoreGamemodes"; name = "More Game Modes"; author = "Plimpton"; version = $moreGamemodesVersion
             file = "MoreGamemodes.dll"; asset = $moreGamemodesFile; folder = "MoreGamemodes"; sha256 = (Sha (Join-Path $dist $moreGamemodesFile))
             description = "Payload and Alphas game modes (all players need it)"
             changes = ""
@@ -135,6 +137,9 @@ function New-Icns([string]$png256) {
 
 $script = [IO.File]::ReadAllText((Join-Path $root "MacLinux/install.sh"))
 $script = $script.Replace("__BEPINEX_VERSION__", $bepVersion).Replace("__QOL_VERSION__", $modVersion).Replace("__MOREGAMEMODES_VERSION__", $moreGamemodesVersion)
+$script = $script.Replace("__TAG__", $Tag).Replace("__QOL_SHA__", (Sha (Join-Path $dist $qolFile))).Replace("__MOREGAMEMODES_SHA__", (Sha (Join-Path $dist $moreGamemodesFile)))
+# Le lanceur macOS / Linux telecharge ce script a chaque ouverture : s'il est plus recent, c'est lui qui tourne.
+[IO.File]::WriteAllBytes((Join-Path $dist "install.sh"), (Text-Bytes $script))
 $qolBytes = [IO.File]::ReadAllBytes((Join-Path $dist $qolFile))
 $moreGamemodesBytes = [IO.File]::ReadAllBytes((Join-Path $dist $moreGamemodesFile))
 
@@ -209,6 +214,9 @@ Copy-Item (Join-Path $root "Launcher/Resources/kofi.png") (Join-Path $dist "kofi
 $bg = Join-Path $cache "site-background.jpg"
 if (-not (Test-Path $bg)) { & (Join-Path $PSScriptRoot "make-site-background.ps1") -Out $bg }
 if (Test-Path $bg) { Copy-Item $bg (Join-Path $dist "background.jpg") } else { Write-Warning "no site background (MINDNIGHT wallpaper not found)" }
+$card = Join-Path $cache "site-preview.jpg"
+if (-not (Test-Path $card)) { & (Join-Path $PSScriptRoot "make-site-background.ps1") -Out $bg }
+if (Test-Path $card) { Copy-Item $card (Join-Path $dist "preview.jpg") }
 
 Write-Host ""
 Write-Host "Release $Tag ready in dist/ (launcher $launcherVersion, QualityOfLife $modVersion, MoreGamemodes $moreGamemodesVersion):"

@@ -26,8 +26,13 @@ namespace QualityOfLife
     {
         public const int AllSlots = -2;
 
-        public static int FilterSlot = AllSlots;
+        /// <summary>Fond d'un bouton choisi du filtre.</summary>
+        public static readonly Color FilterOn = Theme.Hex("#6A6A6A");
+
         public static int PendingSlot = -1;
+
+        // joueurs dont on lit les messages (aucun : tout le chat)
+        private static readonly HashSet<int> filter = new HashSet<int>();
 
         private static readonly AccessTools.FieldRef<ChatLog, RectTransform> ContentRef = AccessTools.FieldRefAccess<ChatLog, RectTransform>("ChatContent");
         private static readonly AccessTools.FieldRef<ChatLog, ScrollRect> ScrollRef = AccessTools.FieldRefAccess<ChatLog, ScrollRect>("ScrollRect");
@@ -61,7 +66,7 @@ namespace QualityOfLife
             log = pm.ui.ChatControl.chatLog;
             content = ContentRef(log);
             scroll = ScrollRef(log);
-            FilterSlot = AllSlots;
+            filter.Clear();
             scrollShifted = false;
             MakeLinesFollowWidth();
             BuildFilterRow();
@@ -81,7 +86,7 @@ namespace QualityOfLife
             notesInput = null;
             replayQueue = null;
             replayOld = null;
-            FilterSlot = AllSlots;
+            filter.Clear();
         }
 
         // ------------------------------------------------------------------ capture des messages
@@ -233,11 +238,33 @@ namespace QualityOfLife
         // ------------------------------------------------------------------ filtre
 
         private static bool IsVisible(QolChatLine l) =>
-            !Settings.ChatFilter.Value || FilterSlot == AllSlots || (l.Data != null && l.Data.Slot == FilterSlot);
+            !Settings.ChatFilter.Value || filter.Count == 0 || (l.Data != null && filter.Contains(l.Data.Slot));
 
+        /// <summary>Ne lit-on que les messages de ce joueur ?</summary>
+        public static bool IsOnly(int slot) => filter.Count == 1 && filter.Contains(slot);
+
+        /// <summary>Fiche d'un joueur : ses messages seulement, ou tout le chat s'il etait deja seul.</summary>
         public static void SetFilter(int slot)
         {
-            FilterSlot = FilterSlot == slot ? AllSlots : slot;
+            bool all = IsOnly(slot);
+            filter.Clear();
+            if (!all) filter.Add(slot);
+            OnFilterChanged();
+        }
+
+        /// <summary>
+        /// Boutons au-dessus du chat : ALL montre tout, un numero ajoute ou retire ce joueur (depuis ALL, lui seul ; le
+        /// dernier retire ramene tout le chat). On peut ainsi lire une discussion a deux ou trois.
+        /// </summary>
+        private static void OnFilterClick(int slot)
+        {
+            if (slot == AllSlots) filter.Clear();
+            else if (!filter.Remove(slot)) filter.Add(slot);
+            OnFilterChanged();
+        }
+
+        private static void OnFilterChanged()
+        {
             ApplyAll();
             UpdateFilterButtons();
             NotesPopup.Refresh();
@@ -264,22 +291,21 @@ namespace QualityOfLife
             hl.childForceExpandWidth = false;
             hl.childForceExpandHeight = true;
 
-            AddFilterButton(AllSlots, "ALL", Theme.White, 44, "Show every message");
+            AddFilterButton(AllSlots, "ALL", Theme.White, 44);
             foreach (var g in Game.GuysByNumber())
             {
                 var guy = g;
-                AddFilterButton(guy.Slot, Game.Number(guy.Slot).ToString(), Game.ColorOf(guy), 26, "Only " + guy.Username + "'s messages");
+                AddFilterButton(guy.Slot, Game.Number(guy.Slot).ToString(), Game.ColorOf(guy), 30);
             }
             UpdateFilterButtons();
         }
 
-        private static void AddFilterButton(int slot, string label, Color fg, float width, string tooltip)
+        private static void AddFilterButton(int slot, string label, Color fg, float width)
         {
-            var b = UIKit.FlatButton(filterRow, "Filter_" + label, label, 18, Theme.TabIdle, fg, () => SetFilter(slot));
+            var b = UIKit.FlatButton(filterRow, "Filter_" + label, label, 18, Theme.TabIdle, fg, () => OnFilterClick(slot));
             var le = b.gameObject.AddComponent<LayoutElement>();
             le.preferredWidth = width;
             le.minWidth = width;
-            UIKit.Tooltip(b.gameObject, tooltip);
             filterBgs[slot] = (Image)b.targetGraphic;
         }
 
@@ -288,8 +314,8 @@ namespace QualityOfLife
             foreach (var kv in filterBgs)
             {
                 if (kv.Value == null) continue;
-                bool on = kv.Key == FilterSlot;
-                kv.Value.color = on ? Theme.Hex("#6A6A6A") : Theme.TabIdle;
+                bool on = kv.Key == AllSlots ? filter.Count == 0 : filter.Contains(kv.Key);
+                kv.Value.color = on ? FilterOn : Theme.TabIdle;
             }
         }
 
@@ -445,7 +471,7 @@ namespace QualityOfLife
             if (log == null) return;
 
             bool filterOn = Settings.ChatFilter.Value;
-            if (!filterOn) FilterSlot = AllSlots;
+            if (!filterOn) filter.Clear();
             if (filterRow != null) filterRow.gameObject.SetActive(filterOn);
             if (scroll != null && filterOn != scrollShifted)
             {

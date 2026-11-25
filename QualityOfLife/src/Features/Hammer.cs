@@ -23,7 +23,18 @@ namespace QualityOfLife
         private const float SideOffset = 70f;
 
         private static readonly Dictionary<int, Image> icons = new Dictionary<int, Image>();
+        private static readonly Dictionary<int, Guy> guys = new Dictionary<int, Guy>();
         private static int hammerSlot = -1;
+
+        /// <summary>Un personnage peut se retourner en jeu : le marteau reste lisible et de son cote exterieur.</summary>
+        public static void Tick()
+        {
+            if (hammerSlot < 0 || !icons.TryGetValue(hammerSlot, out var img) || img == null || !img.gameObject.activeSelf) return;
+            var rt = img.rectTransform;
+            if (rt.lossyScale.x >= 0f || !guys.TryGetValue(hammerSlot, out var g) || g == null || g.VoteImage == null) return;
+            rt.localScale = new Vector3(-rt.localScale.x, rt.localScale.y, rt.localScale.z);
+            PlaceBesideBody(g, g.VoteImage.rectTransform, rt);
+        }
         private static bool ended;
 
         public static void Attach(PlayManager pm)
@@ -47,6 +58,7 @@ namespace QualityOfLife
                 PlaceBesideBody(g, vote, rt);
                 img.preserveAspect = true;
                 if (rt.lossyScale.x < 0f) rt.localScale = new Vector3(-1f, 1f, 1f);
+                guys[g.Slot] = g;
                 UIKit.Tooltip(img.gameObject, "Hammer: last proposal of this node if nobody passes. Refusing it makes the hackers win.");
                 img.gameObject.SetActive(false);
                 icons[g.Slot] = img;
@@ -94,6 +106,7 @@ namespace QualityOfLife
         public static void Detach()
         {
             icons.Clear();
+            guys.Clear();
             hammerSlot = -1;
             banner = null;
             lastFails = 0;

@@ -8,6 +8,7 @@ using Mindnight;
 using Mindnight.Data;
 using Mindnight.Packets.Clientbound;
 using Steamworks;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
@@ -65,6 +66,19 @@ namespace QualityOfLife
             try { return SteamUser.GetSteamID().m_SteamID.ToString(); } catch { return null; }
         }
 
+        /// <summary>Drapeau du joueur lui-meme (icone de l'option) ; celui de la Norvege si on ne le connait pas.</summary>
+        public static Sprite MyFlag()
+        {
+            string cc = null, id = MyId();
+            if (!string.IsNullOrEmpty(id))
+            {
+                if (cache == null) LoadCache();
+                if (cache.TryGetValue(id, out var e)) cc = e.Country;
+                else if (Settings.CountryFlags.Value) Request(id);
+            }
+            return Flag(cc) ?? Flag("no");
+        }
+
         /// <summary>Codes pays disponibles (pour donner des drapeaux aleatoires aux bots du bac a sable).</summary>
         public static List<string> Codes()
         {
@@ -81,6 +95,8 @@ namespace QualityOfLife
         private static readonly List<KeyValuePair<Image, string>> lobbyFlags = new List<KeyValuePair<Image, string>>();
 
         private static readonly AccessTools.FieldRef<LobbyUserPanel, Image> AvatarRef = AccessTools.FieldRefAccess<LobbyUserPanel, Image>("imgAvatar");
+        private static readonly AccessTools.FieldRef<LobbyUserPanel, TextMeshProUGUI> NicknameRef = AccessTools.FieldRefAccess<LobbyUserPanel, TextMeshProUGUI>("txtNickname");
+        private static readonly AccessTools.FieldRef<LobbyUserPanel, Text> ReadyRef = AccessTools.FieldRefAccess<LobbyUserPanel, Text>("txtReady");
 
         private static string CachePath => Path.Combine(Plugin.DataDir, "countries.json");
 
@@ -219,20 +235,67 @@ namespace QualityOfLife
             Image img;
             if (slot == null)
             {
-                // Case de largeur fixe dans la rangee (avant l'avatar), drapeau centre dedans
+                if (!Settings.CountryFlags.Value) return;
+                WidenLobby(row);
+                // La rangee n'a pas de mise en page automatique : avatar, drapeau, puis le pseudo decale d'autant
+                var art = avatar.rectTransform;
+                float flagX = art.anchoredPosition.x + art.sizeDelta.x * (1f - art.pivot.x) + 5f;
                 var wrap = UIKit.Rect("QolFlag", row);
-                wrap.SetSiblingIndex(avatar.transform.GetSiblingIndex());
-                var le = wrap.gameObject.AddComponent<LayoutElement>();
-                le.preferredWidth = 34;
-                le.minWidth = 34;
+                wrap.Place(new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(flagX, 0f), new Vector2(26f, 20f));
                 img = UIKit.Image(wrap, "Flag", null, Color.white);
-                img.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26f, 20f));
+                img.rectTransform.Stretch();
+                PlaceName(panel, (RectTransform)row, flagX + 26f + 7f);
             }
             else img = slot.GetComponentInChildren<Image>(true);
 
             lobbyFlags.RemoveAll(kv => kv.Key == null || kv.Key == img);
             lobbyFlags.Add(new KeyValuePair<Image, string>(img, player.SteamId));
             Apply(img, player.SteamId);
+        }
+
+        private const float LobbyExtra = 60f;
+
+        /// <summary>Elargit (une fois) la liste des joueurs du lobby custom vers la droite, avec les boutons du dessous.</summary>
+        private static void WidenLobby(Transform row)
+        {
+            var list = row.parent as RectTransform;
+            var panel = list != null ? list.parent as RectTransform : null;
+            if (panel == null || panel.name != "PlayerList" || panel.Find("QolWide") != null) return;
+            UIKit.Rect("QolWide", panel).sizeDelta = Vector2.zero; // deja elargie
+            panel.sizeDelta += new Vector2(LobbyExtra, 0f);
+            panel.anchoredPosition += new Vector2(LobbyExtra * (1f - panel.pivot.x), 0f);
+            var layout = list.GetComponent<VerticalLayoutGroup>();
+            if (layout != null)
+            {
+                layout.childControlWidth = true;
+                layout.childForceExpandWidth = true;
+            }
+            var functions = panel.parent != null ? panel.parent.Find("Functions") : null;
+            if (functions == null) return;
+            foreach (var name in new[] { "btnCopyCode", "btnInvite" })
+            {
+                if (!(functions.Find(name) is RectTransform b)) continue;
+                b.sizeDelta += new Vector2(LobbyExtra, 0f);
+                b.anchoredPosition += new Vector2(LobbyExtra * b.pivot.x, 0f);
+            }
+        }
+
+        /// <summary>Pseudo entre le drapeau et l'etat READY (le jeu reduit deja la taille d'un pseudo trop long).</summary>
+        private static void PlaceName(LobbyUserPanel panel, RectTransform row, float left)
+        {
+            var name = NicknameRef(panel);
+            if (name == null) return;
+            var rt = name.rectTransform;
+            float right = rt.anchoredPosition.x + rt.sizeDelta.x * (1f - rt.pivot.x);
+            var ready = ReadyRef(panel);
+            if (ready != null && row.parent is RectTransform list && list.rect.width > 0f)
+            {
+                var r = ready.rectTransform; // ancre a droite de la rangee
+                right = list.rect.width + r.anchoredPosition.x - r.sizeDelta.x * r.pivot.x - 4f;
+            }
+            float width = Mathf.Max(60f, right - left);
+            rt.sizeDelta = new Vector2(width, rt.sizeDelta.y);
+            rt.anchoredPosition = new Vector2(left + width * rt.pivot.x, rt.anchoredPosition.y);
         }
 
         // ------------------------------------------------------------------ partie
@@ -291,6 +354,7 @@ namespace QualityOfLife
 
         public static void Refresh()
         {
+            SettingsPanel.RefreshIcons();
             lobbyFlags.RemoveAll(kv => kv.Key == null);
             foreach (var kv in lobbyFlags) Apply(kv.Key, kv.Value);
 

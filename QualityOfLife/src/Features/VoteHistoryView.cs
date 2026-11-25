@@ -58,6 +58,7 @@ namespace QualityOfLife
             if (vh == null) return;
             forIcon = vh.VoteForIcon;
             againstIcon = vh.VoteAgainstIcon;
+            OptionIcons.KeepVotes(forIcon, againstIcon);
             white = Theme.GameSprite("whitepixel");
             // cases du jeu : fond gris, equipe en jaune pale, cadre jaune pour celui qui propose
             var row = vh.PlayerListEntryPrefab != null ? vh.PlayerListEntryPrefab.GetComponent<PlayerVoteHistory>() : null;

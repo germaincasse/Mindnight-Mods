@@ -1,17 +1,20 @@
 using System.Collections;
 using System.Collections.Generic;
+using HarmonyLib;
 using Mindnight;
 using Mindnight.Packets.Serverbound;
+using Steamworks;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace MoreGamemodes
 {
     /// <summary>
-    /// Easter egg : le joueur qui s'appelle Plimpton deplace son siege en jeu (personnage, nom, icones, bulle de chat)
-    /// avec Ctrl+Maj+clic gauche, pour tout le monde. Le point clique part dans un message code invisible ; chaque mod
-    /// fait glisser le siege de l'envoyeur jusqu'a ce point. Un bouton a sa place d'origine (que lui seul voit) l'y
-    /// ramene, pour tout le monde aussi. Rien n'est garde d'une partie a l'autre.
+    /// Easter egg : le joueur dont le compte Steam (ou le pseudo en jeu) est Plimpton deplace son siege en jeu
+    /// (personnage, nom, icones, bulle de chat) avec Ctrl+Maj+clic gauche, pour tout le monde. Le point clique part dans
+    /// un message code invisible ; chaque mod fait glisser le siege de l'envoyeur jusqu'a ce point, tourne dans le sens
+    /// du deplacement. Un bouton a sa place d'origine (que lui seul voit) l'y ramene, avec son orientation de depart,
+    /// pour tout le monde aussi. Rien n'est garde d'une partie a l'autre.
     /// </summary>
     internal static class SeatMove
     {
@@ -28,6 +31,7 @@ namespace MoreGamemodes
             public Vector3 Home, BubbleHome;
             public Transform Bubble;
             public Coroutine Tween;
+            public bool HomeFlipped; // orientation de depart (les sieges de droite sont retournes par le jeu)
         }
 
         private static readonly Dictionary<int, Seat> seats = new Dictionary<int, Seat>();
@@ -35,8 +39,19 @@ namespace MoreGamemodes
         private static GameObject backButton;
         private static float lastSend = -10f;
 
-        private static bool IsOwner(PlayManager pm) =>
-            pm.localGuy != null && string.Equals(pm.localGuy.Username, Owner, System.StringComparison.OrdinalIgnoreCase);
+        /// <summary>
+        /// Pseudo en jeu ou nom du compte Steam : avec des noms choisis par le jeu (animaux, NTF Agent...), le pseudo en
+        /// jeu n'est pas celui du compte.
+        /// </summary>
+        private static bool IsOwner(PlayManager pm)
+        {
+            if (pm.localGuy == null) return false;
+            if (Same(pm.localGuy.Username)) return true;
+            try { return SteamManager.Initialized && Same(SteamFriends.GetPersonaName()); }
+            catch { return false; }
+        }
+
+        private static bool Same(string name) => string.Equals(name?.Trim(), Owner, System.StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Ctrl+Maj+clic gauche : envoie la position cliquee (dans le repere des sieges, de 0 a 1).</summary>
         public static void Tick()
@@ -89,7 +104,7 @@ namespace MoreGamemodes
                 target.z = seat.Home.z;
             }
             if (seat.Tween != null) Plugin.Instance.StopCoroutine(seat.Tween);
-            seat.Tween = Plugin.Instance.StartCoroutine(Slide(pm, guy, seat, target));
+            seat.Tween = Plugin.Instance.StartCoroutine(Slide(pm, guy, seat, target, !moved));
             if (guy == pm.localGuy) ShowBackButton(pm, seat, moved);
         }
 
@@ -103,7 +118,7 @@ namespace MoreGamemodes
                 seatsFor = pm;
             }
             if (seats.TryGetValue(guy.Slot, out var seat)) return seat;
-            seat = new Seat { Home = guy.transform.position };
+            seat = new Seat { Home = guy.transform.position, HomeFlipped = FlippedRef(guy) };
             var bubbles = pm.ChatBubbles;
             if (bubbles != null && guy.Spawn >= 0 && guy.Spawn < bubbles.Length && bubbles[guy.Spawn] != null)
             {
@@ -114,10 +129,62 @@ namespace MoreGamemodes
             return seat;
         }
 
+        // ------------------------------------------------------------------ orientation du personnage
+
+        private static readonly AccessTools.FieldRef<Guy, bool> FlippedRef = AccessTools.FieldRefAccess<Guy, bool>("flipped");
+        private static readonly AccessTools.FieldRef<GuyAnimController, Transform> StaticAnimRef = AccessTools.FieldRefAccess<GuyAnimController, Transform>("staticAnimationParent");
+
+        /// <summary>Tourne le personnage vers la gauche ou la droite de l'ecran (sens du deplacement).</summary>
+        private static void Face(PlayManager pm, Guy guy, Vector3 from, Vector3 to)
+        {
+            Vector3 d = pm.PlayerParent.InverseTransformVector(to - from);
+            if (Mathf.Abs(d.x) < 4f) return; // deplacement vertical : on garde l'orientation
+            Flip(guy, d.x < 0f); // non retourne, un personnage regarde vers la droite
+        }
+
+        /// <summary>
+        /// Comme Guy.Initialize pour un siege de droite : tout le personnage est retourne, sauf les textes, et les images
+        /// qui existent en deux versions (vote, micro, AFK, ecriture...) prennent la bonne.
+        /// </summary>
+        private static void Flip(Guy guy, bool flipped)
+        {
+            bool old = FlippedRef(guy);
+            if (old == flipped) return;
+            bool typing = guy.Typing.Get(old).gameObject.activeSelf, idle = guy.Afk.Get(old).gameObject.activeSelf;
+            guy.ShowTyping(false);
+            guy.ShowIdle(false);
+            bool voted = guy.VoteImage.sprite == guy.Vote_Voted.Get(old), agree = guy.VoteImage.sprite == guy.Vote_Agree.Get(old);
+
+            FlippedRef(guy) = flipped;
+            Mirror(guy.transform);
+            Mirror(guy.txtUsername.transform);
+            Mirror(guy.identitiyPanel.transform);
+            Mirror(guy.reputationPanel.transform);
+            guy.teamLogo.transform.localScale = flipped ? new Vector3(-1f, 1f, 1f) : Vector3.one;
+
+            guy.ShowTyping(typing);
+            guy.ShowIdle(idle);
+            if (voted) guy.VoteImage.sprite = guy.Vote_Voted.Get(flipped);
+            else if (agree) guy.VoteImage.sprite = guy.Vote_Agree.Get(flipped);
+            guy.VoiceChatImage.sprite = guy.VoiceChatSpeaking.Get(flipped);
+            guy.VoiceChatMutedImage.sprite = guy.VoiceChatMuted.Get(flipped);
+            var ext = guy.skinData != null ? guy.skinData.ExtendedAnimations : null;
+            var parts = guy.GuyAnim != null ? StaticAnimRef(guy.GuyAnim) : null;
+            if (ext != null && parts != null)
+                parts.localScale = new Vector3(ext.CancleFlip && !flipped ? -1f : 1f, parts.localScale.y, parts.localScale.z);
+        }
+
+        private static void Mirror(Transform t)
+        {
+            var s = t.localScale;
+            t.localScale = new Vector3(-s.x, s.y, s.z);
+        }
+
         /// <summary>Glissement progressif (acceleration puis freinage) ; la bulle de chat suit le personnage.</summary>
-        private static IEnumerator Slide(PlayManager pm, Guy guy, Seat seat, Vector3 target)
+        private static IEnumerator Slide(PlayManager pm, Guy guy, Seat seat, Vector3 target, bool home)
         {
             Vector3 from = guy.transform.position;
+            Plugin.Safe("seat face", () => Face(pm, guy, from, target));
             float t = 0f;
             while (t < 1f)
             {
@@ -126,6 +193,8 @@ namespace MoreGamemodes
                 Place(guy, seat, Vector3.Lerp(from, target, Mathf.SmoothStep(0f, 1f, t)));
                 yield return null;
             }
+            // de retour a sa place : orientation de depart
+            if (home) Plugin.Safe("seat face home", () => Flip(guy, seat.HomeFlipped));
             seat.Tween = null;
         }
 

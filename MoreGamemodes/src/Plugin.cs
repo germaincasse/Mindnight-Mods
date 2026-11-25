@@ -14,13 +14,13 @@ namespace MoreGamemodes
     internal static class ModInfo
     {
         public const string Guid = "plimpton.mindnight.moregamemodes";
-        public const string Name = "More Gamemodes";
+        public const string Name = "More Game Modes";
         public const string Author = "Plimpton";
-        public const string Version = "0.2.2";
+        public const string Version = "2.3";
     }
 
     /// <summary>
-    /// Mod "More Gamemodes" : modes de jeu inventes par la communaute, que le serveur ne connait pas. Le serveur joue
+    /// Mod "More Game Modes" : modes de jeu inventes par la communaute, que le serveur ne connait pas. Le serveur joue
     /// un mode de base, et les mods des joueurs se transmettent le reste par des messages codes dans le chat.
     ///   - Payload : MAINFRAME avec un role de plus, le Payload (un agent qui voit l'Admin et le Scriptie).
     ///   - Alphas : DEFAULT ou chaque joueur est Alpha ou Beta (les hackers Alpha hackent, les Beta securisent).
