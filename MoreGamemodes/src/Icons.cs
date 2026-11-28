@@ -10,15 +10,15 @@ namespace MoreGamemodes
     internal static class Icons
     {
         private static Sprite payload;
-        private static Sprite adminOrScriptie;
+        private static readonly Dictionary<string, Sprite> adminOr = new Dictionary<string, Sprite>();
 
         /// <summary>
-        /// Icone "Admin or Scriptie" : celle de l'Admin en haut a gauche, celle du Scriptie en bas a droite,
-        /// fondues le long de la diagonale. Faite a partir des vraies icones du jeu.
+        /// Icone "Admin or Scriptie" (ou "Admin or Nuker") : celle de l'Admin en haut a gauche, celle du leurre en bas a
+        /// droite, fondues le long de la diagonale. Faite a partir des vraies icones du jeu.
         /// </summary>
-        public static Sprite AdminOrScriptie(Sprite admin, Sprite scriptie)
+        public static Sprite AdminOr(Sprite admin, Sprite scriptie, string name)
         {
-            if (adminOrScriptie != null) return adminOrScriptie;
+            if (adminOr.TryGetValue(name, out var done) && done != null) return done;
             if (admin == null || scriptie == null) return admin ?? scriptie;
             var a = Read(admin);
             var s = Read(scriptie);
@@ -41,14 +41,15 @@ namespace MoreGamemodes
                 filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp,
                 hideFlags = HideFlags.DontUnloadUnusedAsset,
-                name = "admin_or_scriptie_logo",
+                name = "admin_or_" + name + "_logo",
             };
             tex.SetPixels32(px);
             tex.Apply(false, false);
-            adminOrScriptie = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
-            adminOrScriptie.name = "admin_or_scriptie_logo";
-            adminOrScriptie.hideFlags = HideFlags.DontUnloadUnusedAsset;
-            return adminOrScriptie;
+            var sprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+            sprite.name = "admin_or_" + name + "_logo";
+            sprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            adminOr[name] = sprite;
+            return sprite;
         }
 
         /// <summary>Pixels d'un sprite du jeu (ses textures ne sont pas lisibles directement : copie via le GPU).</summary>

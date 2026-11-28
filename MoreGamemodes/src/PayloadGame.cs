@@ -17,39 +17,50 @@ namespace MoreGamemodes
 {
     /// <summary>
     /// Deroulement d'une partie MAINFRAME custom avec le role Payload. Tous les joueurs doivent avoir le mod.
-    ///   1. Au debut de la partie, chaque mod envoie un message "[PAYLOAD] xxxx" (illisible, meme taille pour tous) :
-    ///      l'Admin dit "je suis l'Admin, le Payload est untel" (il connait les hackers, donc les agents simples),
-    ///      le Scriptie dit "je suis le Scriptie", les autres ne disent rien de particulier.
-    ///   2. Deux secondes plus tard, chacun renvoie un message : celui du Payload dit qu'il connait les 2 roles.
-    ///   3. Le joueur numero 1 (premier proposeur) annonce en clair que le mode est pret, ou pourquoi il ne l'est pas.
+    ///   1. Au debut de la partie, chaque mod tire une paire de cles et publie sa cle publique (SecretChannel).
+    ///   2. Chaque mod envoie ensuite un message "[PAYLOAD] xxxx" avec un champ chiffre pour chaque siege, que seul ce
+    ///      siege peut lire. L'Admin (il connait les hackers, donc les agents simples) choisit le Payload et lui ecrit
+    ///      "je suis l'Admin" ; le leurre (Scriptie a partir de 7 joueurs, Nuker en dessous) ecrit "je suis le leurre"
+    ///      a tous ceux qui ne sont pas ses coequipiers connus (il ne sait pas qui est le Payload) ; les autres champs ne
+    ///      disent rien. Tous les messages ont la meme forme : on ne voit pas qui a ecrit quoi.
+    ///   3. Le joueur numero 1 (premier proposeur) annonce en clair que le mode est pret, ou quels mods n'ont pas repondu.
     /// Le Payload voit en haut a gauche son role (icone verte) puis les deux joueurs en "Admin or Scriptie" (il ne sait
-    /// pas qui est qui), comme le jeu affiche les roles connus. A la fin, chaque mod affiche qui etait le Payload.
-    /// La cle est commune a tous les mods : le but est que les messages soient illisibles, pas incassables.
+    /// pas qui est qui), comme le jeu affiche les roles connus. A la fin, l'Admin et le Payload disent qui etait le Payload.
+    /// Limite connue : le message du leurre va a tout le monde (il ne connait pas le Payload), un mod modifie peut le lire.
     /// </summary>
     internal static class PayloadGame
     {
         public const string Prefix = "[PAYLOAD] ";
         /// <summary>Relance de la distribution (tape tel quel, ou "/payload"). Sans effet si elle a reussi.</summary>
         public const string RetryCommand = "!payload";
-        /// <summary>Le Scriptie n'existe qu'a partir de 7 joueurs en MAINFRAME : en dessous, pas de Payload.</summary>
-        public const int MinPlayers = 7;
+        /// <summary>Le Payload voit l'Admin et le Scriptie, ou le Nuker en dessous de 7 joueurs (pas de Scriptie).</summary>
+        public const int MinPlayers = 5, ScriptieFrom = 7;
 
-        public enum Kind : byte { Nothing = 0, Admin = 1, Scriptie = 2, PayloadReady = 3, PayloadMissing = 4 }
+        /// <summary>Messages de fin de partie, plus rien a cacher (cle commune) : qui etait le Payload.</summary>
+        public enum Kind : byte { Reveal = 1 }
+
+        /// <summary>Donnee du champ chiffre pour chaque siege.</summary>
+        public const byte DataNone = 0, DataAdmin = 1, DataDecoy = 2;
+        /// <summary>Type du message aux champs chiffres (le type 1 est l'annonce de cle).</summary>
+        public const byte TypeRoles = 2;
 
         public static MatchType LastMatchType = MatchType.Custom;
 
-        // Debut des tours de messages, apres le debut de la partie (secondes)
-        public const float Round2 = 1.5f, Round3 = 2.8f;
+        // Attente des cles des autres, puis limite pour l'annonce du joueur 1 (secondes apres le debut)
+        public const float KeyWait = 3f, AnnounceBy = 6f;
+
+        private static readonly SecretChannel channel = new SecretChannel(Prefix, "MINDNIGHT/MoreGamemodes/Payload/v2");
 
         private static bool active;
         // Partie pour laquelle le mode a ete lance : l'etat garde apres la fin (pour une reconnexion) ne doit pas
         // s'appliquer a la partie suivante, entre le chargement de sa scene et son debut.
         private static PlayManager startedFor;
         private static string gameKey;
-        private static int adminSlot = -1, scriptieSlot = -1, payloadSlot = -1, ackSlot = -1;
-        private static bool ackOk, uiShown, gameEnded;
+        // Ce que notre mod sait : l'Admin et le leurre (si on est le Payload), le Payload (si on est l'Admin ou le Payload)
+        private static int adminSlot = -1, decoySlot = -1, payloadSlot = -1;
+        private static bool uiShown, gameEnded, revealed;
         private static int chosenPayload = -1;   // choix de l'Admin, garde si on relance la distribution
-        private static readonly HashSet<int> heardFrom = new HashSet<int>(); // joueurs dont le mod a parle
+        private static readonly HashSet<int> heardFrom = new HashSet<int>(); // joueurs dont le mod a envoye ses champs
         private static float lastStart = -100f;
         private static Coroutine routine;
         private static readonly System.Random rng = new System.Random();
@@ -64,10 +75,20 @@ namespace MoreGamemodes
 
         private static bool EnoughPlayers(PlayManager pm) => pm.GuysList.Count >= MinPlayers;
 
-        /// <summary>Distribution reussie : le Payload a confirme qu'il connait l'Admin et le Scriptie.</summary>
-        public static bool Ready => On(PlayManager.Instance) && ackSlot >= 0 && ackOk;
+        /// <summary>Le leurre que voit le Payload : Scriptie a partir de 7 joueurs, Nuker en dessous.</summary>
+        public static GuyRole DecoyRole(int players) => players >= ScriptieFrom ? GuyRole.Scriptie : GuyRole.Nuker;
 
-        /// <summary>Siege du Payload annonce par l'Admin (-1 tant qu'il n'a pas parle).</summary>
+        private static string DecoyName(PlayManager pm) => DecoyRole(pm.GuysList.Count) == GuyRole.Scriptie ? "Scriptie" : "Nuker";
+
+        private static int Seats(PlayManager pm) => pm.GuysList.Count == 0 ? 0 : pm.GuysList.Max(g => g.Slot) + 1;
+
+        /// <summary>Le mod de chaque joueur a envoye ses champs (alors le Payload a forcement recu les siens).</summary>
+        private static bool AllHeard(PlayManager pm) => pm != null && pm.GuysList.All(g => heardFrom.Contains(g.Slot));
+
+        /// <summary>Distribution reussie : chaque mod a envoye ses champs chiffres.</summary>
+        public static bool Ready => On(PlayManager.Instance) && AllHeard(PlayManager.Instance);
+
+        /// <summary>Siege du Payload, s'il est connu de ce mod (Admin, Payload, ou fin de partie) ; -1 sinon.</summary>
         public static int PayloadSlot => payloadSlot;
 
         /// <summary>Partie Payload en cours (pour PayloadApi).</summary>
@@ -111,7 +132,7 @@ namespace MoreGamemodes
         {
             yield return new WaitForSeconds(1.5f);
             if (PlayManager.Instance != pm || pm.localGuy == null || pm.localGuy.Slot != pm.GameSession.FirstPlayer) yield break;
-            yield return ChatOut.Send(Prefix + "Payload needs at least " + MinPlayers + " players (no Scriptie below " + MinPlayers + "). This is a regular MAINFRAME game.");
+            yield return ChatOut.Send(Prefix + "Payload needs at least " + MinPlayers + " players. This is a regular MAINFRAME game.");
         }
 
         /// <summary>Nouvelle partie Payload : on repart de zero (rien de la partie precedente).</summary>
@@ -122,14 +143,15 @@ namespace MoreGamemodes
             gameKey = key;
             chosenPayload = -1;
             gameEnded = false;
+            revealed = false;
             uiShown = false;
         }
 
         private static void StartExchange(PlayManager pm)
         {
-            adminSlot = scriptieSlot = payloadSlot = ackSlot = -1;
-            ackOk = false;
+            adminSlot = decoySlot = payloadSlot = -1;
             heardFrom.Clear();
+            channel.Reset();
             lastStart = Time.time;
             if (routine != null) Plugin.Instance.StopCoroutine(routine);
             routine = Plugin.Instance.StartCoroutine(Run(pm));
@@ -155,7 +177,7 @@ namespace MoreGamemodes
         private static void Retry()
         {
             var pm = PlayManager.Instance;
-            if (!CanRetry || !EnoughPlayers(pm) || (On(pm) && ackOk) || Time.time - lastStart < 8f) return;
+            if (!CanRetry || !EnoughPlayers(pm) || (On(pm) && AllHeard(pm)) || Time.time - lastStart < 8f) return;
             // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
             if (!On(pm)) Begin(pm, KeyOf(pm));
             Plugin.Log.LogInfo("Payload: retrying the distribution.");
@@ -167,31 +189,39 @@ namespace MoreGamemodes
             float t0 = Time.time;
             int me = pm.localGuy != null ? pm.localGuy.Slot : -1;
 
-            // 1. chacun dit ce qu'il est, dans le desordre (tout de suite)
-            yield return new WaitForSeconds(Rand(0.2f, 0.5f));
+            // 1. chacun publie sa cle, dans le desordre (tout de suite)
+            yield return new WaitForSeconds(Rand(0.1f, 0.4f));
             if (!Alive(pm)) yield break;
+            yield return ChatOut.Send(channel.KeyMessage());
+
+            // 2. une fois les cles de tous recues (au plus 3 s) : un champ chiffre pour chaque siege
+            while (!pm.GuysList.All(g => channel.HasKey(g.Slot)) && Time.time < t0 + KeyWait) { if (!Alive(pm)) yield break; yield return null; }
+            yield return new WaitForSeconds(Rand(0.05f, 0.3f));
+            if (!Alive(pm) || me < 0) yield break;
             var role = pm.GameSession.LocalGuyRole;
+            var hackers = new HashSet<int>(pm.GameSession.KnownHackers ?? new int[0]);
+            System.Func<int, byte> data = r => DataNone;
             if (role == GuyRole.Admin)
             {
-                var hackers = new HashSet<int>(pm.GameSession.KnownHackers ?? new int[0]);
                 var agents = pm.GuysList.Select(g => g.Slot).Where(s => s != me && !hackers.Contains(s)).ToList();
                 if (chosenPayload < 0 && agents.Count > 0) chosenPayload = agents[rng.Next(agents.Count)];
-                yield return ChatOut.Send(Encode(Kind.Admin, chosenPayload));
+                adminSlot = me;
+                payloadSlot = chosenPayload;
+                data = r => r == chosenPayload ? DataAdmin : DataNone;
             }
-            else if (role == GuyRole.Scriptie) yield return ChatOut.Send(Encode(Kind.Scriptie, -1));
-            else yield return ChatOut.Send(Encode(Kind.Nothing, -1));
-
-            // 2. une seconde apres le premier tour : le Payload confirme
-            float round2 = t0 + Round2;
-            while (Time.time < round2) { if (!Alive(pm)) yield break; yield return null; }
-            if (me >= 0 && payloadSlot == me)
-                yield return ChatOut.Send(Encode(adminSlot >= 0 && scriptieSlot >= 0 ? Kind.PayloadReady : Kind.PayloadMissing, -1));
-            else yield return ChatOut.Send(Encode(Kind.Nothing, -1));
+            else if (role == DecoyRole(pm.GuysList.Count))
+            {
+                // le leurre ne sait pas qui est le Payload : il ecrit a tous ceux qui ne sont pas ses coequipiers connus
+                decoySlot = me;
+                data = r => hackers.Contains(r) ? DataNone : DataDecoy;
+            }
+            yield return ChatOut.Send(channel.Vector(TypeRoles, me, Seats(pm), data));
 
             // 3. le joueur numero 1 (premier proposeur) annonce le resultat
-            float round3 = t0 + Round3;
-            while (Time.time < round3) { if (!Alive(pm)) yield break; yield return null; }
-            if (me >= 0 && me == pm.GameSession.FirstPlayer) yield return ChatOut.Send(ReadyText());
+            while (!AllHeard(pm) && Time.time < t0 + AnnounceBy) { if (!Alive(pm)) yield break; yield return null; }
+            yield return new WaitForSeconds(0.3f);
+            if (!Alive(pm)) yield break;
+            if (me == pm.GameSession.FirstPlayer) yield return ChatOut.Send(ReadyText());
             routine = null;
         }
 
@@ -204,15 +234,8 @@ namespace MoreGamemodes
             var pm = PlayManager.Instance;
             var missing = pm == null ? new List<string>()
                 : pm.GuysList.Where(g => !heardFrom.Contains(g.Slot)).OrderBy(g => g.Slot).Select(g => g.Username).ToList();
-            if (ackSlot >= 0 && ackOk)
-                return ChatOut.Fit(Prefix + "Payload mode is ready.", missing.Count > 0 ? " Without the More Game Modes mod: " : null, missing, ".");
-            if (missing.Count > 0)
-                return ChatOut.Fit(Prefix + "The Payload role was not handed out. No More Game Modes mod: ", "", missing, ". Type " + RetryCommand + " to retry.");
-            string why = adminSlot < 0 ? "no answer from the Admin's mod"
-                : scriptieSlot < 0 ? "no answer from the Scriptie's mod"
-                : ackSlot < 0 ? "no answer from the Payload's mod"
-                : "the Payload did not get both names";
-            return Prefix + "The Payload role was not handed out correctly (" + why + "). Type " + RetryCommand + " to try again.";
+            if (missing.Count == 0) return Prefix + "Payload mode is ready.";
+            return ChatOut.Fit(Prefix + "The Payload role may not be handed out. No answer from ", "", missing, " (no More Game Modes mod?). Type " + RetryCommand + " to retry.");
         }
 
         private static bool Alive(PlayManager pm) => On(pm) && PlayManager.Instance == pm;
@@ -232,26 +255,35 @@ namespace MoreGamemodes
             }
             var pm = PlayManager.Instance;
             if (pm == null || !packet.Message.StartsWith(Prefix)) return;
-            if (!Decode(packet.Message, out var kind, out int data)) return;
-            heardIn = pm;
-            if (!On(pm)) return;
-            heardFrom.Add(packet.Slot);
-            switch (kind)
+            if (codec.Decode(packet.Message, out byte k, out byte d0, out _))
             {
-                case Kind.Admin:
-                    adminSlot = packet.Slot;
-                    payloadSlot = data;
-                    break;
-                case Kind.Scriptie:
-                    scriptieSlot = packet.Slot;
-                    break;
-                case Kind.PayloadReady:
-                case Kind.PayloadMissing:
-                    ackSlot = packet.Slot;
-                    ackOk = kind == Kind.PayloadReady;
-                    break;
+                if (k == (byte)Kind.Reveal && On(pm)) OnReveal(pm, d0);
+                return;
             }
+            var got = channel.Read(packet.Slot, pm.localGuy != null ? pm.localGuy.Slot : -1, packet.Message);
+            if (got.Type == 0) return;
+            heardIn = pm;
+            if (!On(pm) || got.Type != TypeRoles) return;
+            heardFrom.Add(packet.Slot);
+            if (!got.HasField) return;
+            int me = pm.localGuy.Slot;
+            if (got.Data == DataAdmin)
+            {
+                // l'Admin nous a choisis : on est le Payload
+                adminSlot = packet.Slot;
+                payloadSlot = me;
+            }
+            else if (got.Data == DataDecoy) decoySlot = packet.Slot; // ne sert que si on est le Payload
             ShowUi();
+        }
+
+        /// <summary>Fin de partie : l'Admin ou le Payload dit qui etait le Payload ; son icone apparait.</summary>
+        private static void OnReveal(PlayManager pm, int slot)
+        {
+            if (slot >= pm.GuyArray.Length) return;
+            payloadSlot = slot;
+            var g = Guy(pm, slot);
+            if (gameEnded && g != null && g.teamLogo != null && g.teamLogo.gameObject.activeInHierarchy) g.teamLogo.sprite = Icons.Payload();
         }
 
         /// <summary>Debut de la fin de partie (avant que le jeu n'affiche les roles) : on ferme aussi l'intro si elle est ouverte.</summary>
@@ -274,9 +306,19 @@ namespace MoreGamemodes
             g.teamLogo.sprite = Icons.Payload();
         }
 
-        /// <summary>Fin de partie : l'icone du Payload remplace celle des agents (OnTeamLogo), pas de message dans le chat.</summary>
+        /// <summary>
+        /// Fin de partie : l'Admin et le Payload disent qui etait le Payload (les autres ne le savaient pas), son icone
+        /// remplace alors celle des agents.
+        /// </summary>
         public static void OnGameEnd()
         {
+            var pm = PlayManager.Instance;
+            if (On(pm) && SandboxBridge.PayloadSelected) SandboxBridge.RevealPayloadBots();
+            if (!On(pm) || revealed || pm.localGuy == null || payloadSlot < 0) return;
+            int me = pm.localGuy.Slot;
+            if (me != payloadSlot && me != adminSlot) return;
+            revealed = true;
+            Plugin.Instance.StartCoroutine(ChatOut.Send(codec.Encode((byte)Kind.Reveal, (byte)payloadSlot, 0)));
         }
 
         public static void OnExit()
@@ -303,8 +345,8 @@ namespace MoreGamemodes
         private static void ShowUi()
         {
             var pm = PlayManager.Instance;
-            if (uiShown || pm == null || pm.localGuy == null || payloadSlot != pm.localGuy.Slot) return;
-            if (adminSlot < 0 || scriptieSlot < 0) return;
+            if (uiShown || gameEnded || pm == null || pm.localGuy == null || payloadSlot != pm.localGuy.Slot) return;
+            if (adminSlot < 0 || decoySlot < 0) return;
             var panel = pm.ui?.pnlPlayerInfo;
             if (panel == null || panel.Items == null || panel.Items.Count == 0) return;
             uiShown = true;
@@ -313,23 +355,25 @@ namespace MoreGamemodes
             self.imgIcon.sprite = Icons.Payload();
             self.txtRole.text = "Payload";
             var tip = self.GetComponent<TooltipTrigger>();
-            if (tip != null) tip.tooltipString = "You are the Payload: an agent who knows two names. One is the Admin, the other is the Scriptie.";
+            string decoy = DecoyName(pm), pair = "Admin or " + decoy;
+            if (tip != null) tip.tooltipString = "You are the Payload: an agent who knows two names. One is the Admin, the other is the " + decoy + ".";
 
             var prefab = panel.PlayerInfoPanelPrefab;
-            var icon = Icons.AdminOrScriptie(prefab != null ? prefab.AdminSprite : null, prefab != null ? prefab.ScriptieSprite : null);
+            bool scriptie = DecoyRole(pm.GuysList.Count) == GuyRole.Scriptie;
+            var icon = Icons.AdminOr(prefab != null ? prefab.AdminSprite : null, prefab == null ? null : scriptie ? prefab.ScriptieSprite : prefab.NukerSprite, scriptie ? "scriptie" : "nuker");
             int n = pm.GuysList.Count, first = pm.GameSession.FirstPlayer;
-            var both = new[] { Guy(pm, adminSlot), Guy(pm, scriptieSlot) }
+            var both = new[] { Guy(pm, adminSlot), Guy(pm, decoySlot) }
                 .Where(g => g != null)
                 .OrderBy(g => n > 0 ? ((g.Slot - first) % n + n) % n : g.Slot); // ordre des numeros "1 - Nom"
             foreach (var g in both)
             {
-                var item = panel.CreatePlayerInfoItem(GuyRole.Admin, PlayerColors.GuyName(g), "Admin or Scriptie: one of these two players is the Admin, the other is the Scriptie.");
+                var item = panel.CreatePlayerInfoItem(GuyRole.Admin, PlayerColors.GuyName(g), pair + ": one of these two players is the Admin, the other is the " + decoy + ".");
                 if (icon != null) item.imgIcon.sprite = icon;
-                item.txtRole.text = "Admin or Scriptie";
+                item.txtRole.text = pair;
                 panel.Items.Add(item);
             }
             if (pm.ui.txtHackersInSystem != null) pm.ui.txtHackersInSystem.transform.SetAsLastSibling();
-            ShowIntro(pm, both.ToArray());
+            ShowIntro(pm, both.ToArray(), decoy);
             Plugin.Log.LogInfo("Payload: you are the Payload.");
         }
 
@@ -337,12 +381,12 @@ namespace MoreGamemodes
         /// Panneau d'introduction du role (celui qui dit "Agent") remplace par sa version Payload, et reaffiche
         /// si le joueur l'avait deja ferme avec OK.
         /// </summary>
-        private static void ShowIntro(PlayManager pm, Guy[] names)
+        private static void ShowIntro(PlayManager pm, Guy[] names, string decoy)
         {
             var intro = pm.ui.pnlIntroGood;
             if (intro == null) return;
-            string description = "You are an agent who also knows two names: one is the Admin, the other is the Scriptie. You don't know which is which.\n\n"
-                + "Admin or Scriptie: " + string.Join(", ", names.Select(PlainColoredName).ToArray()) + "\n\n"
+            string description = "You are an agent who also knows two names: one is the Admin, the other is the " + decoy + ". You don't know which is which.\n\n"
+                + "Admin or " + decoy + ": " + string.Join(", ", names.Select(PlainColoredName).ToArray()) + "\n\n"
                 + "Help the agents secure 3 nodes, and keep the Admin's true identity hidden from the hackers.";
             if (!string.IsNullOrEmpty(intro.sContentTemplate) && intro.txtMain != null)
             {
@@ -358,22 +402,15 @@ namespace MoreGamemodes
             intro.transform.parent.gameObject.SetActive(true);
         }
 
-        // ------------------------------------------------------------------ codage "[PAYLOAD] XXXXXXXXXXXXXXXX"
+        // ------------------------------------------------------------------ messages
 
-        private static readonly Codec codec = new Codec(Prefix, "REDACTED", (byte)Kind.PayloadMissing);
+        /// <summary>Messages de fin de partie (cle commune : rien de secret).</summary>
+        private static readonly Codec codec = new Codec(Prefix, Secrets.Payload, (byte)Kind.Reveal);
 
-        public static string Encode(Kind kind, int data) =>
-            codec.Encode((byte)kind, (byte)(data < 0 || data > 254 ? 255 : data), (byte)rng.Next(256));
+        /// <summary>Pour les bots de la partie de test : meme canal, chacun avec sa propre paire de cles.</summary>
+        internal static SecretChannel Channel => channel;
 
-        public static bool Decode(string message, out Kind kind, out int data)
-        {
-            kind = Kind.Nothing;
-            data = -1;
-            if (!codec.Decode(message, out byte k, out byte d0, out _)) return false;
-            kind = (Kind)k;
-            data = d0 == 255 ? -1 : d0;
-            return true;
-        }
+        internal static string RevealFor(int payload) => codec.Encode((byte)Kind.Reveal, (byte)payload, 0);
     }
 
     // ------------------------------------------------------------------ patches
@@ -384,6 +421,7 @@ namespace MoreGamemodes
         private static void Prefix(GameFoundPacket gameFoundPacket)
         {
             if (gameFoundPacket != null) PayloadGame.LastMatchType = gameFoundPacket.MatchType;
+            Plugin.Safe("custom maps game", () => CustomMaps.OnGameFound(gameFoundPacket));
         }
     }
 

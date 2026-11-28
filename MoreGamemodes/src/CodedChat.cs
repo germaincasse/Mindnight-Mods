@@ -11,13 +11,14 @@ using UnityEngine;
 namespace MoreGamemodes
 {
     /// <summary>
-    /// Messages codes "[ALPHAS] XXXXXXXXXXXXXXXX", "[PAYLOAD] ...", "[MG] ..." : lus par le mod a leur arrivee, jamais
+    /// Messages codes "[ALPHAS] XXXXXXXXXXXXXXXXXXXX", "[PAYLOAD] ...", "[MG] ..." (20 caracteres, ou plus pour les cles
+    /// et les champs chiffres de SecretChannel) : lus par le mod a leur arrivee, jamais
     /// affiches (ni ligne de chat ni bulle), chez l'envoyeur comme chez les autres (le jeu n'affiche un message, meme
     /// le sien, qu'a son retour du serveur). Seuls les joueurs sans le mod les voient.
     /// </summary>
     internal static class CodedChat
     {
-        private static readonly Regex coded = new Regex(@"\[(ALPHAS|PAYLOAD|MG)\]\s+[0-9A-Z]{16}\s*$");
+        private static readonly Regex coded = new Regex(@"\[(ALPHAS|PAYLOAD|MG)\]\s+[0-9A-Z]{16,70}\s*$");
         // Message d'une ancienne version ou le serveur a remplace deux caracteres par un emoji : illisible, mais on le cache
         // aussi. Le jeu n'affiche jamais de balise "sprite" tapee par un joueur : elle vient toujours du serveur.
         private static readonly Regex codedEmoji = new Regex(@"\[(ALPHAS|PAYLOAD|MG)\]\s+(?=.*<sprite)(?:[0-9A-Z]|<sprite[^>]*>){8,}\s*$");

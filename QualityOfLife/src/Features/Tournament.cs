@@ -37,7 +37,7 @@ namespace QualityOfLife
         public const string Prefix = "[QOL] ";
         // 1 : regles des versions <= 0.6.3 (encore lues) ; 2 : reserve ; 3 : toutes les options de l'hote
         private const byte KindRules = 1, KindOptions = 3;
-        private static readonly QolCodec codec = new QolCodec(Prefix, "REDACTED", KindOptions);
+        private static readonly QolCodec codec = new QolCodec(Prefix, Secrets.Rules, KindOptions);
 
         private const string MoreGamemodesGuid = "plimpton.mindnight.moregamemodes";
 
@@ -204,7 +204,7 @@ namespace QualityOfLife
             bool custom = CountryFlags.LastMatchType == MatchType.Custom;
             TimeLimit.OnGameInit(custom);
             bool host = Sandbox.Active || (lobbyHost && custom);
-            int bans = HostBans.Value & AllMask, mods = HostModBans.Value & AllModsMask, minutes = TimeLimit.Minutes;
+            int bans = HostBans.Value & AllMask, mods = HostModBans.Value & AllModsMask, minutes = TimeLimit.ActivePacked;
             if (host && (bans != 0 || mods != 0 || minutes != 0) && !Game.Restored) Plugin.Instance.StartCoroutine(SendRules(pm, bans, mods, minutes));
         }
 
@@ -220,10 +220,10 @@ namespace QualityOfLife
             if (PlayManager.Instance != pm || nm == null || nm.gameSession == null) yield break;
             while (Time.time - nm.gameSession.lastChatSend < 0.35f) yield return null;
             nm.SendChat(Encode(bans, mods, minutes));
-            Plugin.Log.LogInfo("Tournament rules sent: banned " + Describe(bans, mods) + ". Time limit: " + TimeLimit.Format(minutes) + ".");
+            Plugin.Log.LogInfo("Tournament rules sent: banned " + Describe(bans, mods) + ". Time limit: " + TimeLimit.Format(TimeLimit.MinutesOf(minutes)) + ".");
         }
 
-        /// <summary>Fonctions interdites sur 13 bits, mods sur 3, limite de temps en minutes sur 16.</summary>
+        /// <summary>Fonctions interdites sur 13 bits, mods sur 3, options du lobby sur 16 (TimeLimit.LobbyPacked).</summary>
         private static string Encode(int bans, int mods, int minutes) =>
             codec.Encode(KindOptions, (byte)(bans & 0xFF), (byte)(((bans >> 8) & 0x1F) | ((mods & 7) << 5)), (byte)(minutes & 0xFF), (byte)((minutes >> 8) & 0xFF));
 
@@ -281,7 +281,6 @@ namespace QualityOfLife
         private static bool sendScheduled;
         private static float sendAt;
 
-        public static bool IsLobbyHost => lobbyHost;
         public static int LobbyBans => lobbyBans;
         public static int LobbyModBans => lobbyModBans;
 
@@ -305,25 +304,26 @@ namespace QualityOfLife
 
             if (lobbyButton == null)
             {
-                var functions = screen.transform.Find("Functions");
-                var invite = functions != null ? functions.Find("btnInvite")?.GetComponent<Button>() : null;
-                if (invite == null) return;
-                lobbyButton = MenuButtons.CloneButton(invite, functions, "QolRules", "QoL Rules", () => TournamentPanel.Open(!lobbyHost));
-                var rt = (RectTransform)lobbyButton.transform;
-                rt.anchoredPosition = new Vector2(-107f, -78f);
-                rt.sizeDelta = new Vector2(176f, 58f);
-                UIKit.Tooltip(lobbyButton.gameObject, "Quality Of Life features and mods allowed in the games of this lobby (tournament rules)");
+                var invite = screen.transform.Find("Functions/btnInvite")?.GetComponent<Button>();
+                var slot = LobbyColumn.Build(screen);
+                if (invite != null && slot != null)
+                {
+                    lobbyButton = MenuButtons.CloneButton(invite, slot, "QolRules", "QoL Rules", () => TournamentPanel.Open(!lobbyHost));
+                    ((RectTransform)lobbyButton.transform).Stretch();
+                    var label = lobbyButton.GetComponentInChildren<Text>(true);
+                    if (label != null) label.fontSize = 24;
+                    UIKit.Tooltip(lobbyButton.gameObject, "Quality Of Life features and mods allowed in the games of this lobby (tournament rules). Only the host can change them.");
+                }
             }
             RefreshLobbyButton();
             TimeLimit.OnLobbyReset(screen, id, lobbyHost);
+            LobbyColumn.Refresh();
         }
 
         public static void RefreshLobbyButton()
         {
             if (lobbyButton == null) return;
             int n = lobbyHost ? Count(HostBans.Value, HostModBans.Value) : Count(lobbyBans, lobbyModBans);
-            // les autres joueurs ne voient le bouton que si l'hote a interdit quelque chose
-            lobbyButton.gameObject.SetActive(lobbyHost || n > 0);
             var txt = lobbyButton.GetComponentInChildren<Text>(true);
             if (txt != null) txt.text = n == 0 ? "QoL Rules" : "QoL Rules (" + n + ")";
         }
@@ -342,7 +342,7 @@ namespace QualityOfLife
             while (Time.unscaledTime < sendAt) yield return null;
             sendScheduled = false;
             if (!lobbyHost || NetworkManager.Instance == null || PlayManager.Instance != null) yield break;
-            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = Encode(HostBans.Value & AllMask, HostModBans.Value & AllModsMask, TimeLimit.LobbyMinutes) });
+            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = Encode(HostBans.Value & AllMask, HostModBans.Value & AllModsMask, TimeLimit.LobbyPacked) });
             Plugin.Log.LogInfo("Tournament rules announced in the lobby.");
         }
 
@@ -643,7 +643,7 @@ namespace QualityOfLife
     }
 
     /// <summary>
-    /// Messages codes de QoL, "[QOL] XXXXXXXXXXXXXXXX" : meme format que ceux de More Game Modes (16 caracteres, un
+    /// Messages codes de QoL, "[QOL] XXXXXXXXXXXXXXXXXXXX" : meme format que ceux de More Game Modes (20 caracteres, un
     /// type et quatre octets masques par une cle), avec une cle propre. Le but est qu'ils soient illisibles, pas incassables.
     /// </summary>
     internal sealed class QolCodec
@@ -651,7 +651,9 @@ namespace QualityOfLife
         private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
         private const byte Magic = 0x5A;
         private static readonly System.Random rng = new System.Random();
-        private readonly string prefix, key;
+        private readonly string prefix;
+        private readonly byte[] key;
+        private const int Plain = 8; // magie, type, quatre donnees, deux octets au hasard
         private readonly byte maxKind;
 
         private static readonly System.Text.RegularExpressions.Regex broken =
@@ -660,7 +662,7 @@ namespace QualityOfLife
         /// <summary>Message code d'une ancienne version ou le serveur a glisse un emoji : illisible, mais a cacher.</summary>
         public static bool BrokenByEmoji(string message) => message != null && broken.IsMatch(message);
 
-        public QolCodec(string prefix, string sharedKey, byte maxKind)
+        public QolCodec(string prefix, byte[] sharedKey, byte maxKind)
         {
             this.prefix = prefix;
             key = sharedKey;
@@ -684,11 +686,13 @@ namespace QualityOfLife
         {
             var nonce = new byte[4];
             rng.NextBytes(nonce);
-            var plain = new byte[] { Magic, kind, d0, d1, d2, d3 };
+            var salt = new byte[2];
+            rng.NextBytes(salt);
+            var plain = new byte[] { Magic, kind, d0, d1, d2, d3, salt[0], salt[1] };
             var ks = KeyStream(nonce);
-            var bytes = new byte[10];
+            var bytes = new byte[4 + Plain];
             Array.Copy(nonce, bytes, 4);
-            for (int i = 0; i < 6; i++) bytes[4 + i] = (byte)(plain[i] ^ ks[i]);
+            for (int i = 0; i < Plain; i++) bytes[4 + i] = (byte)(plain[i] ^ ks[i]);
             var sb = new StringBuilder(prefix);
             int buffer = 0, bits = 0;
             foreach (var b in bytes)
@@ -723,10 +727,10 @@ namespace QualityOfLife
                     bits -= 8;
                 }
             }
-            if (bytes.Count != 10) return false;
+            if (bytes.Count != 4 + Plain) return false;
             var ks = KeyStream(bytes.Take(4).ToArray());
-            var plain = new byte[6];
-            for (int i = 0; i < 6; i++) plain[i] = (byte)(bytes[4 + i] ^ ks[i]);
+            var plain = new byte[Plain];
+            for (int i = 0; i < Plain; i++) plain[i] = (byte)(bytes[4 + i] ^ ks[i]);
             if (plain[0] != Magic || plain[1] == 0 || plain[1] > maxKind) return false;
             kind = plain[1];
             d0 = plain[2];
@@ -740,10 +744,9 @@ namespace QualityOfLife
         {
             using (var sha = SHA256.Create())
             {
-                var k = Encoding.UTF8.GetBytes(key);
-                var buf = new byte[k.Length + nonce.Length];
-                Array.Copy(k, buf, k.Length);
-                Array.Copy(nonce, 0, buf, k.Length, nonce.Length);
+                var buf = new byte[key.Length + nonce.Length];
+                Array.Copy(key, buf, key.Length);
+                Array.Copy(nonce, 0, buf, key.Length, nonce.Length);
                 return sha.ComputeHash(buf);
             }
         }

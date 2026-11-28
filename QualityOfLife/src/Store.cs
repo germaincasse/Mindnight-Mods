@@ -57,6 +57,7 @@ namespace QualityOfLife
         public int Bans; // fonctions interdites par l'hote (Tournament), gardees pour une reconnexion
         public int BanMods; // mods interdits par l'hote
         public int TimeLimit; // limite de temps de l'hote, en minutes (0 : aucune)
+        public bool NoPassing; // passes interdites par l'hote
         public List<PlayerData> Players = new List<PlayerData>();
         public List<ChatLineData> Chat = new List<ChatLineData>();
 
@@ -194,6 +195,7 @@ namespace QualityOfLife
                 ["Bans"] = (long)s.Bans,
                 ["BanMods"] = (long)s.BanMods,
                 ["TimeLimit"] = (long)s.TimeLimit,
+                ["NoPassing"] = s.NoPassing,
                 ["Players"] = players,
                 ["Chat"] = chat,
             };
@@ -217,6 +219,7 @@ namespace QualityOfLife
                 Bans = (int)MiniJson.Long(o, "Bans"),
                 BanMods = (int)MiniJson.Long(o, "BanMods"),
                 TimeLimit = (int)MiniJson.Long(o, "TimeLimit"),
+                NoPassing = MiniJson.Bool(o, "NoPassing"),
             };
             foreach (var item in MiniJson.List(o, "Players"))
             {

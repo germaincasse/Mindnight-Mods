@@ -1,8 +1,7 @@
-# Prepare les fichiers d'une release GitHub dans dist/ :
+# Prepare les fichiers d'une release dans dist/ (a publier avec deploy-pages.ps1) :
 #   PlimpMods-<version>.exe (le launcher), QualityOfLife-<version>.dll, MoreGamemodes-<version>.dll, manifest.json
 #   (versions + empreintes SHA-256), PlimpMods-Windows/macOS/Linux-<tag>.zip (a partager / installer).
-# Le launcher lit https://github.com/germaincasse/Mindnight-Mods/releases/latest/download/manifest.json
-# puis telecharge les fichiers de la release indiquee par "tag".
+# Le launcher lit https://plimpmods.pages.dev/manifest.json, puis telecharge les fichiers qui y sont indiques.
 #
 # Usage : powershell -File tools/make-release.ps1 [-Tag v7.0]
 param(
@@ -154,7 +153,7 @@ $plist = @"
 <dict>
     <key>CFBundleName</key><string>PlimpMods</string>
     <key>CFBundleDisplayName</key><string>PlimpMods</string>
-    <key>CFBundleIdentifier</key><string>io.github.germaincasse.mindnightmods</string>
+    <key>CFBundleIdentifier</key><string>dev.pages.plimpmods</string>
     <key>CFBundleVersion</key><string>$launcherVersion</string>
     <key>CFBundleShortVersionString</key><string>$launcherVersion</string>
     <key>CFBundlePackageType</key><string>APPL</string>

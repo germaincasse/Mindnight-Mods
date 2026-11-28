@@ -152,38 +152,6 @@ namespace QualityOfLife
 
         // ---------------------------------------------------------------- icones
 
-        private static readonly string[] FolderRows =
-        {
-            "................",
-            "..kkkkk.........",
-            ".kyyyyyk........",
-            ".kyyyyyykkkkkkk.",
-            ".kyyyyyyyyyyyyyk",
-            ".kyyyyyyyyyyyyyk",
-            ".kkkkkkkkkkkkkkk",
-            ".kYYYYYYYYYYYYYk",
-            ".kYYYYYYYYYYYYYk",
-            ".kYYYrrrrrrrYYYk",
-            ".kYYYYYYYYYYYYYk",
-            ".kYYYYYYYYYYYYYk",
-            ".kkkkkkkkkkkkkkk",
-            "................",
-            "................",
-            "................",
-        };
-
-        public static Sprite FolderIcon()
-        {
-            var pal = new Dictionary<char, Color32>
-            {
-                ['k'] = new Color32(46, 46, 46, 255),
-                ['y'] = new Color32(184, 135, 58, 255),
-                ['Y'] = new Color32(227, 185, 100, 255),
-                ['r'] = new Color32(192, 57, 43, 255),
-            };
-            return Build("icon_folder", FolderRows, pal);
-        }
-
         // Icone du mod : "QoL" en lettres blanches avec le decalage rouge / cyan du logo MINDNIGHT,
         // et un contour sombre pour rester lisible sur les boutons clairs comme sur fond noir.
         private static readonly string[] QolGlyph =
@@ -204,6 +172,34 @@ namespace QualityOfLife
             ['c'] = new Color32(0, 200, 235, 255),
             ['k'] = new Color32(24, 24, 24, 255),
         };
+
+        /// <summary>Piece de puzzle (16 x 16) : le joueur a des mods (liste du lobby custom).</summary>
+        private static readonly string[] PuzzleRows =
+        {
+            "................",
+            ".....kkkk.......",
+            "....kggggk......",
+            "....kgwggk......",
+            ".kkkkggggkkk....",
+            ".kgwgggggggk....",
+            ".kgggggggggk....",
+            ".kgggggggggkkk..",
+            ".kgggggggggggk..",
+            ".kgggggggggggk..",
+            ".kgggggggggkkk..",
+            ".kgggggggggk....",
+            ".kgggggggggk....",
+            ".kgggggggggk....",
+            ".kkkkkkkkkkk....",
+            "................",
+        };
+
+        public static Sprite PuzzleIcon() => Build("icon_puzzle", PuzzleRows, new Dictionary<char, Color32>
+        {
+            ['k'] = new Color32(24, 24, 24, 255),
+            ['g'] = new Color32(109, 196, 255, 255),
+            ['w'] = new Color32(214, 240, 255, 255),
+        });
 
         /// <summary>Taille de l'icone en texels (34 x 18) : l'afficher a un multiple entier pour garder des pixels nets.</summary>
         public static readonly Vector2 QolIconSize = new Vector2(34f, 18f);

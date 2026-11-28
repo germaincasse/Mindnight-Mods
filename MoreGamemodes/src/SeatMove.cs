@@ -24,7 +24,7 @@ namespace MoreGamemodes
         private const float MinInterval = 0.5f;
 
         private enum Kind : byte { Move = 1, Back = 2 }
-        private static readonly Codec codec = new Codec(Prefix, "REDACTED", (byte)Kind.Back);
+        private static readonly Codec codec = new Codec(Prefix, Secrets.Seat, (byte)Kind.Back);
 
         private sealed class Seat
         {

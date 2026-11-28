@@ -19,4 +19,4 @@ INSTALL
 
 Untick a mod to stop loading it, [reset mod settings] puts the mod settings back to default,
 [uninstall all] removes everything. Outdated mods can't be played: open the launcher to update them.
-The launcher updates itself and the mods every time you open it (when GitHub is reachable).
+The launcher updates itself and the mods every time you open it (when the update server is reachable).

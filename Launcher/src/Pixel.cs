@@ -16,7 +16,6 @@ namespace MindnightModsLauncher
 
         public static readonly Color Bg = Color.FromArgb(20, 20, 20);
         public static readonly Color Panel = Color.FromArgb(225, 30, 29, 28);
-        public static readonly Color Light = Color.FromArgb(107, 107, 107);
         public static readonly Color Dark = Color.FromArgb(10, 10, 10);
         public static readonly Color Text = Color.FromArgb(240, 240, 240);
         public static readonly Color TextGray = Color.FromArgb(150, 150, 150);
@@ -144,22 +143,6 @@ namespace MindnightModsLauncher
 
         // ------------------------------------------------------------------ motifs
 
-        public static readonly string[] KofiCup =
-        {
-            "................",
-            ".wwwwwwwwwww....",
-            ".wwwwwwwwwwwwww.",
-            ".wwwrrwrrwww..w.",
-            ".wwrrrrrrrww..w.",
-            ".wwrrrrrrrww..w.",
-            ".wwwrrrrrwwwwww.",
-            ".wwwwrrrwwww....",
-            ".wwwwwrwwwww....",
-            "..wwwwwwwww.....",
-            "...wwwwwww......",
-            "................",
-        };
-
         public static readonly string[] CheckOn =
         {
             ".bbbbbbbb.",
@@ -224,75 +207,6 @@ namespace MindnightModsLauncher
             "ggggggg",
             "ggggggg",
         };
-
-        public static readonly string[] Folder =
-        {
-            "................",
-            "..kkkkk.........",
-            ".kyyyyyk........",
-            ".kyyyyyykkkkkkk.",
-            ".kyyyyyyyyyyyyyk",
-            ".kyyyyyyyyyyyyyk",
-            ".kkkkkkkkkkkkkkk",
-            ".kYYYYYYYYYYYYYk",
-            ".kYYYYYYYYYYYYYk",
-            ".kYYYrrrrrrrYYYk",
-            ".kYYYYYYYYYYYYYk",
-            ".kYYYYYYYYYYYYYk",
-            ".kkkkkkkkkkkkkkk",
-            "................",
-            "................",
-            "................",
-        };
-
-        public static readonly string[] Qol =
-        {
-            "................",
-            "................",
-            "...kkk...kkk..y.",
-            "..krrrk.krrrkyyy",
-            ".krhhrrrrrrrrky.",
-            ".krhrrrwrrrrrk..",
-            ".krrrrrwrrrrrk..",
-            ".krrrwwwwwrrrk..",
-            "..krrrrwrrrrk...",
-            "...krrrwrrrk....",
-            "....krrrrrk.....",
-            ".....krrrk......",
-            "......krk.......",
-            ".......k........",
-            "................",
-            "................",
-        };
-
-        public static Dictionary<char, Color> QolPalette() => new Dictionary<char, Color>
-        {
-            ['k'] = Color.FromArgb(30, 30, 30),
-            ['r'] = Color.FromArgb(237, 28, 37),
-            ['h'] = Color.FromArgb(255, 138, 138),
-            ['w'] = Color.White,
-            ['y'] = Color.FromArgb(255, 214, 35),
-        };
-
-        public static Dictionary<char, Color> FolderPalette() => new Dictionary<char, Color>
-        {
-            ['k'] = Color.FromArgb(46, 46, 46),
-            ['y'] = Color.FromArgb(184, 135, 58),
-            ['Y'] = Color.FromArgb(227, 185, 100),
-            ['r'] = Color.FromArgb(192, 57, 43),
-        };
-
-        /// <summary>Icone de fenetre (coeur QualityOfLife en pixel art) generee a la volee.</summary>
-        public static Icon AppIcon()
-        {
-            var bmp = new Bitmap(32, 32);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.Clear(Color.Transparent);
-                Pattern(g, Qol, QolPalette(), 0, 0, 2);
-            }
-            return Icon.FromHandle(bmp.GetHicon());
-        }
 
         private static Image kofi;
 

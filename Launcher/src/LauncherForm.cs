@@ -258,7 +258,7 @@ namespace MindnightModsLauncher
                 },
             });
 
-            // Lien GitHub
+            // Lien du site
             widgets.Add(new Widget
             {
                 Rect = new RectangleF(LeftX, 530, 440, 18),
@@ -301,7 +301,7 @@ namespace MindnightModsLauncher
 
         private bool checkedForUpdates;
 
-        /// <summary>Etat du launcher par rapport a la derniere release GitHub.</summary>
+        /// <summary>Etat du launcher par rapport a la derniere release.</summary>
         private void LauncherUpdateState(out string text, out Color color)
         {
             if (!checkedForUpdates) { text = "(checking...)"; color = Pixel.TextDim; return; }
@@ -1108,7 +1108,7 @@ namespace MindnightModsLauncher
             ClearStatus();
         }
 
-        /// <summary>BepInEx absent, ou un mod coche a installer / mettre a jour (release GitHub ou copie embarquee).</summary>
+        /// <summary>BepInEx absent, ou un mod coche a installer / mettre a jour (derniere release ou copie embarquee).</summary>
         private bool SomethingToInstall()
         {
             if (gameDir == null) return false;

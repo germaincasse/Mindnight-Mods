@@ -172,18 +172,5 @@ namespace MoreGamemodes
             }
             return sb.ToString();
         }
-
-        public static string Upper(bool isAlpha, bool plural = false)
-        {
-            string word = (isAlpha ? "ALPHA" : "BETA") + (plural ? "S" : "");
-            Color32 a = isAlpha ? AlphaTop : BetaTop, b = isAlpha ? AlphaBottom : BetaBottom;
-            var sb = new StringBuilder();
-            for (int i = 0; i < word.Length; i++)
-            {
-                var c = Color32.Lerp(a, b, word.Length > 1 ? i / (float)(word.Length - 1) : 0f);
-                sb.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(c)).Append('>').Append(word[i]).Append("</color>");
-            }
-            return sb.ToString();
-        }
     }
 }

@@ -95,7 +95,7 @@ namespace QualityOfLife
                 }
             }
             if (modeHint != null)
-                modeHint.text = m == Sandbox.ModePayload ? "MAINFRAME + the Payload role. The Scriptie only exists from 7 players."
+                modeHint.text = m == Sandbox.ModePayload ? "MAINFRAME + the Payload role, 5 players and more. The Payload sees the Admin and the Scriptie (the Nuker below 7 players)."
                     : m == Sandbox.ModeAlphas ? "Experimental: DEFAULT where every player is Alpha or Beta, 5 to 7 players."
                     : m == Sandbox.ModeMainframe ? "Admin, Nuker and Scriptie roles (Scriptie from 7 players)."
                     : m == Sandbox.ModeBlind ? "The hackers don't know each other." : "The classic MINDNIGHT game.";
@@ -278,9 +278,6 @@ namespace QualityOfLife
     /// <summary>Acces a la partie de test : tuile dans le menu PLAY, et bouton de secours sur l'ecran "Authorizing...".</summary>
     internal static class SandboxButtons
     {
-        private static Button authFallback;
-        private static float notAuthorizedSince = -1f;
-
         /// <summary>
         /// Petit bouton "Offline test" dans le menu qui s'ouvre avec PLAY, a droite de la tuile Custom Games : celui de
         /// retour du jeu (BACK TO MENU), copie en plus petit, avec le robot du skin Million-A.I.-re.
@@ -328,29 +325,6 @@ namespace QualityOfLife
             var items = AccountControl.Instance != null && AccountControl.Instance.SkinDataList != null ? AccountControl.Instance.SkinDataList.Items : null;
             var data = items?.Find(s => s != null && s.InternalName == skin) as Mindnight.DataAssets.SkinData;
             return data != null && data.Preview != null ? data.Preview : Theme.GameSprite(skin);
-        }
-
-        /// <summary>Le menu reste cache tant que le serveur n'a pas authentifie : bouton de secours dans l'overlay.</summary>
-        public static void Tick()
-        {
-            var nm = NetworkManager.Instance;
-            bool show = nm != null && !nm.IsAuthorized && Sandbox.CanStart
-                && PlayManager.Instance == null && SceneManager.GetSceneByName(Scenes.MAINMENU).isLoaded;
-            if (!show)
-            {
-                notAuthorizedSince = -1f;
-                if (authFallback != null && authFallback.gameObject.activeSelf) authFallback.gameObject.SetActive(false);
-                return;
-            }
-            // Seulement si la connexion traine : pas pendant les quelques secondes d'une connexion normale.
-            if (notAuthorizedSince < 0f) notAuthorizedSince = Time.unscaledTime;
-            if (Time.unscaledTime - notAuthorizedSince < 8f) return;
-            if (authFallback == null)
-            {
-                authFallback = UIKit.GameButton(Overlay.Root, "QolAuthSandbox", "OFFLINE TEST GAME", 26, SandboxDialog.Open);
-                ((RectTransform)authFallback.transform).Place(new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 64f), new Vector2(300f, 50f));
-            }
-            if (!authFallback.gameObject.activeSelf) authFallback.gameObject.SetActive(true);
         }
     }
 }

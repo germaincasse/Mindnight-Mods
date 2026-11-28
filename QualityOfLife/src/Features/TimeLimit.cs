@@ -24,6 +24,20 @@ namespace QualityOfLife
         /// <summary>Limite du lobby actuel, en minutes (0 : aucune).</summary>
         public static int LobbyMinutes { get; private set; }
 
+        /// <summary>Passes interdites dans les parties du lobby actuel (option PASSING de l'hote).</summary>
+        public static bool LobbyNoPassing { get; private set; }
+
+        // Dans le message code de l'hote, les options tiennent sur 16 bits : minutes sur 12, puis un drapeau par option.
+        private const int MinutesMask = 0x0FFF, NoPassingFlag = 0x1000;
+
+        /// <summary>Options du lobby, empaquetees pour le message code.</summary>
+        public static int LobbyPacked => LobbyMinutes | (LobbyNoPassing ? NoPassingFlag : 0);
+
+        /// <summary>Options de la partie en cours, empaquetees.</summary>
+        public static int ActivePacked => Minutes | (Game.Active && Game.S.NoPassing ? NoPassingFlag : 0);
+
+        public static int MinutesOf(int packed) => packed & MinutesMask;
+
         /// <summary>Limite de la partie en cours, en minutes (0 : aucune).</summary>
         public static int Minutes => Game.Active ? Game.S.TimeLimit : 0;
 
@@ -64,16 +78,29 @@ namespace QualityOfLife
         private static void Clear()
         {
             LobbyMinutes = 0;
+            LobbyNoPassing = false;
             custom = false;
         }
 
         /// <summary>L'hote du lobby a annonce ses options.</summary>
-        public static void OnAnnounced(int value)
+        public static void OnAnnounced(int packed)
         {
-            LobbyMinutes = value;
+            LobbyMinutes = packed & MinutesMask;
+            LobbyNoPassing = LobbyColumn.PassingEnabled && (packed & NoPassingFlag) != 0;
             custom = false;
             Refresh();
+            LobbyColumn.Refresh();
         }
+
+        /// <summary>L'hote change l'option PASSING.</summary>
+        public static void SetNoPassing(bool value)
+        {
+            if (!host || value == LobbyNoPassing || !LobbyColumn.PassingEnabled) return;
+            LobbyNoPassing = value;
+            Tournament.ScheduleLobbySend();
+        }
+
+        public static bool IsHost => host;
 
         private static void Set(int value)
         {
@@ -240,16 +267,20 @@ namespace QualityOfLife
         public static void OnGameInit(bool customGame)
         {
             if (Game.S == null || Game.Restored) return;
-            SetActive(customGame && !Sandbox.Active ? LobbyMinutes : 0);
+            SetActive(customGame && !Sandbox.Active ? LobbyPacked : 0);
         }
 
-        /// <summary>Limite de la partie en cours (message code de l'hote, qui couvre ceux qui ont rate l'annonce du lobby).</summary>
-        public static void SetActive(int value)
+        /// <summary>Options de la partie en cours (message code de l'hote, qui couvre ceux qui ont rate l'annonce du lobby).</summary>
+        public static void SetActive(int packed)
         {
-            if (!Game.Active || Game.S.TimeLimit == value) return;
+            if (!Game.Active) return;
+            int value = packed & MinutesMask;
+            bool noPassing = LobbyColumn.PassingEnabled && (packed & NoPassingFlag) != 0; // option PASSING retiree pour l'instant
+            if (Game.S.TimeLimit == value && Game.S.NoPassing == noPassing) return;
             Game.S.TimeLimit = value;
+            Game.S.NoPassing = noPassing;
             Store.MarkDirty();
-            Plugin.Log.LogInfo("Time limit: " + Format(value) + ".");
+            Plugin.Log.LogInfo("Time limit: " + Format(value) + (noPassing ? ", passing disabled." : "."));
         }
 
         /// <summary>Texte d'avertissement au milieu de l'ecran, au-dessus de l'endroit des propositions et derriere elles.</summary>

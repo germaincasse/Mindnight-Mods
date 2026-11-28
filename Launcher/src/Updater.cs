@@ -61,7 +61,7 @@ namespace MindnightModsLauncher
         }
     }
 
-    /// <summary>manifest.json publie avec chaque release GitHub.</summary>
+    /// <summary>manifest.json publie avec chaque release.</summary>
     internal class Manifest
     {
         public string Tag;
@@ -118,19 +118,12 @@ namespace MindnightModsLauncher
         }
     }
 
-    /// <summary>Telechargements depuis les releases GitHub, verification SHA-256, installation.</summary>
+    /// <summary>Telechargements depuis le site, verification SHA-256, installation.</summary>
     internal static class Updater
     {
         public delegate void Progress(string text, float fraction);
 
         private static string ExePath => Process.GetCurrentProcess().MainModule.FileName;
-
-        private static WebClient Client()
-        {
-            var wc = new WebClient();
-            wc.Headers[HttpRequestHeader.UserAgent] = "PlimpMods/" + Info.VersionText;
-            return wc;
-        }
 
         /// <summary>Delai maximal de la verification des mises a jour (connexion et lecture).</summary>
         public const int ManifestTimeoutMs = 10000;
@@ -213,7 +206,7 @@ namespace MindnightModsLauncher
         {
             string exe = ExePath;
             string fresh = exe + ".new";
-            Download(Info.AssetUrl(m.Tag, m.LauncherFile), fresh, m.LauncherSha256, "Updating launcher to v" + m.LauncherVersion, progress);
+            Download(Info.FeedUrl(m.LauncherFile), fresh, m.LauncherSha256, "Updating launcher to v" + m.LauncherVersion, progress);
             string old = exe + ".old";
             if (File.Exists(old)) File.Delete(old);
             File.Move(exe, old);
@@ -309,7 +302,7 @@ namespace MindnightModsLauncher
             }
         }
 
-        // ------------------------------------------------------------------ copie embarquee (sans GitHub)
+        // ------------------------------------------------------------------ copie embarquee (sans reseau)
 
         private static byte[] Resource(string name)
         {
@@ -349,7 +342,7 @@ namespace MindnightModsLauncher
             installed == null || (Version.TryParse(installed, out var a) && Version.TryParse(other, out var b) && a < b);
 
         /// <summary>
-        /// Sans GitHub : installe BepInEx et les mods coches depuis la copie embarquee dans le launcher
+        /// Sans reseau : installe BepInEx et les mods coches depuis la copie embarquee dans le launcher
         /// (jamais de retour en arriere si une version plus recente est deja installee).
         /// </summary>
         public static int InstallBundled(string gameDir, Progress progress)
@@ -475,7 +468,7 @@ namespace MindnightModsLauncher
             string dest = ModPath(gameDir, mod);
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
             string asset = string.IsNullOrEmpty(mod.Asset) ? mod.File : mod.Asset;
-            Download(Info.AssetUrl(m.Tag, asset), dest, mod.Sha256, $"Updating {mod.Name} to v{mod.Version}", progress);
+            Download(Info.FeedUrl(asset), dest, mod.Sha256, $"Updating {mod.Name} to v{mod.Version}", progress);
         }
 
         /// <summary>Supprime les anciens fichiers listes par le manifeste (et leur dossier s'il devient vide).</summary>

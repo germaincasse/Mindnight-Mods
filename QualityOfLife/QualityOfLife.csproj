@@ -23,9 +23,15 @@
     <Reference Include="$(ManagedDir)\Assembly-CSharp*.dll;$(ManagedDir)\UnityEngine*.dll;$(ManagedDir)\Unity.*.dll;$(ManagedDir)\DOTween*.dll;$(ManagedDir)\VivoxUnity.dll" Private="false" />
   </ItemGroup>
 
+  <!-- Cles des messages codes : src/Secrets.cs (hors git) ; sans lui, le modele aux cles nulles -->
+  <ItemGroup>
+    <Compile Remove="src\Secrets.example.cs" Condition="Exists('src\Secrets.cs')" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="Resources\flags.png" LogicalName="flags.png" />
     <EmbeddedResource Include="Resources\flags.txt" LogicalName="flags.txt" />
+    <EmbeddedResource Include="Resources\competitive.png" LogicalName="competitive.png" />
   </ItemGroup>
 
   <!-- Copie la DLL dans le dossier plugins de BepInEx apres compilation -->

@@ -9,28 +9,29 @@ using UnityEngine;
 namespace MoreGamemodes
 {
     /// <summary>
-    /// Messages codes des modes de jeu, de la forme "[PREFIXE] XXXXXXXXXXXXXXXX" (16 caracteres illisibles, meme taille
-    /// pour tous). Contenu : un type de message et deux octets de donnees, masques par une cle commune a tous les mods
-    /// (le but est que les messages soient illisibles, pas incassables).
+    /// Messages codes des modes de jeu, de la forme "[PREFIXE] XXXXXXXXXXXXXXXXXXXX" (20 caracteres illisibles, meme taille
+    /// pour tous). Contenu : un type de message, quatre octets de donnees et deux octets au hasard, masques par une cle
+    /// commune a tous les mods (Secrets) et 4 octets au hasard : le meme contenu ne donne jamais deux fois le meme message.
     /// </summary>
     internal sealed class Codec
     {
         private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
         private const byte Magic = 0xA5;
+        private const int Plain = 8; // octets masques
         private static readonly System.Random rng = new System.Random();
 
         public readonly string Prefix;
-        private readonly string key;
+        private readonly byte[] key;
         private readonly byte maxKind;
 
-        public Codec(string prefix, string sharedKey, byte maxKind)
+        public Codec(string prefix, byte[] sharedKey, byte maxKind)
         {
             Prefix = prefix;
             key = sharedKey;
             this.maxKind = maxKind;
         }
 
-        /// <summary>4 octets aleatoires + 6 octets masques : magie, type, deux donnees, deux octets de bourrage.</summary>
+        /// <summary>4 octets aleatoires + 8 octets masques : magie, type, deux donnees, deux octets de bourrage, deux au hasard.</summary>
         public string Encode(byte kind, byte d0, byte d1)
         {
             var pad = new byte[2];
@@ -56,17 +57,13 @@ namespace MoreGamemodes
         {
             var nonce = new byte[4];
             rng.NextBytes(nonce);
-            var plain = new byte[6];
-            plain[0] = Magic;
-            plain[1] = kind;
-            plain[2] = d0;
-            plain[3] = d1;
-            plain[4] = d2;
-            plain[5] = d3;
+            var salt = new byte[2];
+            rng.NextBytes(salt);
+            var plain = new byte[] { Magic, kind, d0, d1, d2, d3, salt[0], salt[1] };
             var ks = KeyStream(nonce);
-            var bytes = new byte[10];
+            var bytes = new byte[4 + Plain];
             Array.Copy(nonce, bytes, 4);
-            for (int i = 0; i < 6; i++) bytes[4 + i] = (byte)(plain[i] ^ ks[i]);
+            for (int i = 0; i < Plain; i++) bytes[4 + i] = (byte)(plain[i] ^ ks[i]);
             return Prefix + Base32(bytes);
         }
 
@@ -77,12 +74,12 @@ namespace MoreGamemodes
             kind = d0 = d1 = d2 = d3 = 0;
             if (message == null || !message.StartsWith(Prefix)) return false;
             var bytes = FromBase32(message.Substring(Prefix.Length).Trim());
-            if (bytes == null || bytes.Length != 10) return false;
+            if (bytes == null || bytes.Length != 4 + Plain) return false;
             var nonce = new byte[4];
             Array.Copy(bytes, nonce, 4);
             var ks = KeyStream(nonce);
-            var plain = new byte[6];
-            for (int i = 0; i < 6; i++) plain[i] = (byte)(bytes[4 + i] ^ ks[i]);
+            var plain = new byte[Plain];
+            for (int i = 0; i < Plain; i++) plain[i] = (byte)(bytes[4 + i] ^ ks[i]);
             if (plain[0] != Magic || plain[1] > maxKind) return false;
             kind = plain[1];
             d0 = plain[2];
@@ -96,10 +93,9 @@ namespace MoreGamemodes
         {
             using (var sha = SHA256.Create())
             {
-                var k = Encoding.UTF8.GetBytes(key);
-                var buf = new byte[k.Length + nonce.Length];
-                Array.Copy(k, buf, k.Length);
-                Array.Copy(nonce, 0, buf, k.Length, nonce.Length);
+                var buf = new byte[key.Length + nonce.Length];
+                Array.Copy(key, buf, key.Length);
+                Array.Copy(nonce, 0, buf, key.Length, nonce.Length);
                 return sha.ComputeHash(buf);
             }
         }

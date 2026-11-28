@@ -8,9 +8,6 @@ namespace MindnightModsLauncher
 {
     internal static class Info
     {
-        public const string Owner = "germaincasse";
-        public const string Repo = "Mindnight-Mods";
-        public const string RepoUrl = "https://github.com/" + Owner + "/" + Repo;
         /// <summary>Page de telechargement (et adresse des mises a jour).</summary>
         public const string SiteUrl = "https://plimpmods.pages.dev";
         public const string KofiUrl = "https://ko-fi.com/germaincasse";
@@ -23,7 +20,7 @@ namespace MindnightModsLauncher
 
         /// <summary>
         /// Adresse de publication des mises a jour : un dossier web contenant manifest.json et les fichiers de dist/.
-        /// Vide : les releases GitHub du repo. Meme adresse que UpdateGuard.Feed dans Quality Of Life.
+        /// Meme adresse que UpdateGuard.Feed dans Quality Of Life.
         /// </summary>
         public const string DefaultFeed = "https://plimpmods.pages.dev";
 
@@ -33,15 +30,10 @@ namespace MindnightModsLauncher
         /// <summary>Vrai juste apres une auto-mise a jour : on ne reverifie pas la version (pas de boucle).</summary>
         public static bool JustUpdated;
 
-        public static string ManifestUrl => string.IsNullOrEmpty(Feed)
-            ? RepoUrl + "/releases/latest/download/manifest.json"
-            : FeedUrl("manifest.json");
+        public static string ManifestUrl => FeedUrl("manifest.json");
 
-        public static string AssetUrl(string tag, string file) => string.IsNullOrEmpty(Feed)
-            ? $"{RepoUrl}/releases/download/{tag}/{file}"
-            : FeedUrl(file);
-
-        private static string FeedUrl(string file) =>
+        /// <summary>Adresse d'un fichier publie.</summary>
+        public static string FeedUrl(string file) =>
             Feed.Contains("://") ? Feed.TrimEnd('/') + "/" + file : new Uri(Path.Combine(Feed, file)).AbsoluteUri;
 
         public static string DataDir

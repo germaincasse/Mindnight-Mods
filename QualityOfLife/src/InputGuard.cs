@@ -27,7 +27,7 @@ namespace QualityOfLife
 
         private static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
 
-        private static bool AnyWindowOpen => SettingsPanel.IsOpen || NotesPopup.IsOpen || SandboxDialog.IsOpen;
+        private static bool AnyWindowOpen => SettingsPanel.IsOpen || NotesPopup.IsOpen || SandboxDialog.IsOpen || FavoritesPopup.IsOpen || TournamentPanel.IsOpen;
 
         /// <summary>Vrai si l'Update d'un script du jeu doit etre saute cette frame.</summary>
         public static bool BlockGame()
@@ -44,7 +44,17 @@ namespace QualityOfLife
         {
             if (!EscapePressed || escConsumedFrame == Time.frameCount || Typing) return;
             if (UpdateGuard.Blocked) return; // mods en retard : rien d'autre ne s'ouvre
-            if (ModsPanel.IsOpen)
+            if (TournamentPanel.IsOpen)
+            {
+                ConsumeEscape();
+                TournamentPanel.Close();
+            }
+            else if (FavoritesPopup.IsOpen)
+            {
+                ConsumeEscape();
+                FavoritesPopup.Close();
+            }
+            else if (ModsPanel.IsOpen)
             {
                 ConsumeEscape();
                 ModsPanel.Close();

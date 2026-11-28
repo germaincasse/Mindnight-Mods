@@ -36,6 +36,12 @@ namespace QualityOfLife
         private static Color cellColor = new Color32(0xA1, 0xA1, 0xA1, 0x1E), teamColor = new Color32(0xFF, 0xFF, 0x00, 0x2C),
             leaderColor = new Color32(0xFF, 0xE3, 0x00, 0xB2);
         private static int lastSignature = -1;
+        // noeuds replies : seul le vote final du noeud reste (cliquer sur l'en-tete du noeud)
+        private static readonly HashSet<int> collapsed = new HashSet<int>(); // noeuds inverses a la main
+        private static bool collapseAll; // bouton du coin : tout replie (garde d'une partie a l'autre)
+
+        /// <summary>Noeud replie : selon le bouton du coin, sauf s'il a ete inverse d'un clic sur son en-tete.</summary>
+        private static bool Folded(int node) => collapseAll != collapsed.Contains(node);
         private static Vector2 lastSize;
         // une mise a jour est arrivee pendant que l'onglet etait cache : on la fera quand il sera affiche
         private static bool pending;
@@ -53,6 +59,7 @@ namespace QualityOfLife
             lastSignature = -1;
             lastSize = Vector2.zero;
             pending = true;
+            collapsed.Clear();
             activeSince = -1;
             vh = pm?.ui?.VoteHistory;
             if (vh == null) return;
@@ -163,6 +170,8 @@ namespace QualityOfLife
             var size = root.rect.size;
             if (size.x < 20f || size.y < 20f) { pending = true; return; }
             int sig = (Signature(hist) * 31 + Settings.ChatTextSize.Value) * 2 + (Settings.PlayerNumbers.Value ? 1 : 0);
+            foreach (int c in collapsed) sig = sig * 31 + c + 1;
+            sig = sig * 2 + (collapseAll ? 1 : 0);
             if (sig == lastSignature && size == lastSize) return;
             lastSignature = sig;
             lastSize = size;
@@ -173,7 +182,10 @@ namespace QualityOfLife
             var nodes = hist.NodeHistory.OrderBy(n => n.NodeNumber).ToList();
             var props = nodes.ToDictionary(n => n, n => n.ProposeHistoryList
                 .Where(p => p != null && p.ProposedPlayers != null && p.ProposedPlayers.Count > 0).ToList());
-            int columns = nodes.Sum(n => Mathf.Max(1, props[n].Count));
+            // colonnes affichees : toutes les propositions, ou seulement la derniere d'un noeud replie
+            var shown = nodes.ToDictionary(n => n, n => Folded(n.NodeNumber) && props[n].Count > 1
+                ? Enumerable.Range(props[n].Count - 1, 1).ToList() : Enumerable.Range(0, props[n].Count).ToList());
+            int columns = nodes.Sum(n => Mathf.Max(1, shown[n].Count));
             MeasureRows(size, guys.Count);
 
             // ---- noms, dans la taille du texte du chat ; la colonne prend la largeur du plus long (45 % au plus)
@@ -193,13 +205,32 @@ namespace QualityOfLife
                 if (w < 1f) w = System.Text.RegularExpressions.Regex.Replace(label, "<[^>]*>", "").Length * font * 0.6f;
                 widest = Mathf.Max(widest, w);
             }
-            nameWidth = Mathf.Ceil(Mathf.Min(widest + 6f, size.x * 0.45f));
+            nameWidth = Mathf.Ceil(Mathf.Min(Mathf.Max(widest + 6f, 70f), size.x * 0.45f));
             names.sizeDelta = new Vector2(nameWidth, 0f);
             area.offsetMin = new Vector2(nameWidth + 4f, 0f);
             MeasureCells(size, columns, nodes.Count);
 
             // ---- tableau
             int headFont = Mathf.Clamp(Mathf.RoundToInt(nodeHeaderHeight * 0.62f), 12, 34);
+
+            // bouton du coin, au-dessus des noms : tout replier (seul le vote final de chaque noeud) ou tout deplier
+            var all = Img(names, "QolCollapseAll", white, new Color(1f, 1f, 1f, 0.12f), true);
+            Put(all.rectTransform, 0f, 0f, 0f, nodeHeaderHeight, stretchWidth: true);
+            var ab = all.gameObject.AddComponent<Button>();
+            ab.transition = Selectable.Transition.ColorTint;
+            var acb = ColorBlock.defaultColorBlock;
+            acb.highlightedColor = new Color(1.8f, 1.8f, 1.8f, 1f);
+            acb.colorMultiplier = 2f;
+            ab.colors = acb;
+            ab.navigation = new Navigation { mode = Navigation.Mode.None };
+            ab.onClick.AddListener(ToggleAll);
+            var at = UIKit.Text(all.transform, "Text", collapseAll ? "Expand" : "Collapse", Mathf.Max(11, Mathf.RoundToInt(headFont * 0.8f)), Theme.White, TextAnchor.MiddleCenter);
+            at.rectTransform.Stretch();
+            at.horizontalOverflow = HorizontalWrapMode.Overflow;
+            at.raycastTarget = false;
+            UIKit.Tooltip(all.gameObject, collapseAll
+                ? "Show every proposal of every node."
+                : "Show only the final vote of every node. Click a node to fold or unfold it alone.");
             int numFont = Mathf.Clamp(Mathf.RoundToInt(propHeaderHeight * 0.85f), 10, 26);
             float tableHeight = RowTop(guys.Count) - RowSpacing;
             float x = 0f;
@@ -214,14 +245,31 @@ namespace QualityOfLife
                     x += 2f * NodeGap + SeparatorWidth;
                 }
                 var list = props[node];
-                int cols = Mathf.Max(1, list.Count);
+                var cols_ = shown[node];
+                int cols = Mathf.Max(1, cols_.Count);
                 float width = cols * cellWidth + (cols - 1) * CellSpacing;
                 int chosen = ChosenIndex(node, list);
+                bool folded = Folded(node.NodeNumber) && list.Count > 1;
 
-                // en-tete du noeud (couleur du jeu selon l'etat)
-                var head = Img(table, "Node" + node.NodeNumber, white, NodeColor(node.State), false);
+                // en-tete du noeud (couleur du jeu selon l'etat) ; un clic replie ou deplie ses propositions
+                var head = Img(table, "Node" + node.NodeNumber, white, NodeColor(node.State), list.Count > 1);
                 Put(head.rectTransform, x, 0f, width, nodeHeaderHeight);
-                string label = width >= headFont * 3.2f ? "Node " + node.NodeNumber : "N" + node.NodeNumber;
+                if (list.Count > 1)
+                {
+                    int number = node.NodeNumber;
+                    var b = head.gameObject.AddComponent<Button>();
+                    b.transition = Selectable.Transition.ColorTint;
+                    var cb = ColorBlock.defaultColorBlock;
+                    cb.highlightedColor = new Color(1.25f, 1.25f, 1.25f, 1f);
+                    cb.colorMultiplier = 1.5f;
+                    b.colors = cb;
+                    b.navigation = new Navigation { mode = Navigation.Mode.None };
+                    b.onClick.AddListener(() => ToggleNode(number));
+                    UIKit.Tooltip(head.gameObject, folded
+                        ? "Node " + number + ": only its final vote is shown (" + (list.Count - 1) + " earlier proposals hidden). Click to show every proposal."
+                        : "Click to show only the final vote of node " + number + ".");
+                }
+                string label = width >= headFont * 3.2f ? "Node " + node.NodeNumber : "N" + node.NodeNumber; // replie : pas de "+N", l'infobulle le dit
                 var ht = UIKit.Text(head.transform, "Text", label, headFont, Theme.White, TextAnchor.MiddleCenter);
                 ht.rectTransform.Stretch();
                 ht.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -233,11 +281,12 @@ namespace QualityOfLife
                     for (int r = 0; r < guys.Count; r++)
                         Put(Img(table, "Cell", cellSprite ?? white, cellColor, false).rectTransform, x, RowTop(r), cellWidth, rowHeight);
                 }
-                for (int i = 0; i < list.Count; i++)
+                for (int c = 0; c < cols_.Count; c++)
                 {
+                    int i = cols_[c];
                     var p = list[i];
                     bool isChosen = i == chosen;
-                    float cx = x + i * (cellWidth + CellSpacing);
+                    float cx = x + c * (cellWidth + CellSpacing);
                     // numero de la proposition (la retenue a la couleur du noeud), infobulle avec le detail
                     var num = Img(table, "P" + (i + 1), cellSprite ?? white, isChosen ? NodeColor(node.State) : new Color(1, 1, 1, 0.05f), true);
                     Put(num.rectTransform, cx, nodeHeaderHeight + RowSpacing, cellWidth, propHeaderHeight);
@@ -253,6 +302,21 @@ namespace QualityOfLife
             }
             table.sizeDelta = new Vector2(x, tableHeight);
             scroll.horizontalNormalizedPosition = 1f; // le noeud en cours, a droite
+        }
+
+        /// <summary>Bouton du coin : tout replier ou tout deplier (les inversions noeud par noeud sont oubliees).</summary>
+        private static void ToggleAll()
+        {
+            collapseAll = !collapseAll;
+            collapsed.Clear();
+            pending = true;
+        }
+
+        /// <summary>Replie (seul le vote final reste) ou deplie un noeud.</summary>
+        private static void ToggleNode(int node)
+        {
+            if (!collapsed.Remove(node)) collapsed.Add(node);
+            pending = true;
         }
 
         /// <summary>Haut de la ligne du joueur r (0 = premier), sous les deux lignes d'en-tete.</summary>

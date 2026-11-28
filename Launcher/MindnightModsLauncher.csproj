@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>6.5</Version>
+    <Version>6.6</Version>
     <Product>PlimpMods</Product>
     <Company>Plimpton</Company>
     <Description>Launches MINDNIGHT with community mods and keeps them up to date.</Description>
@@ -33,7 +33,7 @@
     <None Include="Resources\MUNRO-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Mod et BepInEx embarques : le launcher installe tout meme sans GitHub (partage direct de l'exe).
+  <!-- Mod et BepInEx embarques : le launcher installe tout meme sans reseau (partage direct de l'exe).
        Construire le mod avant le launcher (tools/make-release.ps1 le fait). -->
   <ItemGroup>
     <EmbeddedResource Include="..\QualityOfLife\bin\Release\QualityOfLife.dll" LogicalName="bundle.QualityOfLife.dll" Condition="Exists('..\QualityOfLife\bin\Release\QualityOfLife.dll')" />

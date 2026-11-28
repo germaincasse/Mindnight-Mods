@@ -16,7 +16,7 @@ namespace MoreGamemodes
         public const string Guid = "plimpton.mindnight.moregamemodes";
         public const string Name = "More Game Modes";
         public const string Author = "Plimpton";
-        public const string Version = "2.3";
+        public const string Version = "3.0";
     }
 
     /// <summary>
@@ -48,6 +48,7 @@ namespace MoreGamemodes
             Safe("seat move", SeatMove.Tick);
             Safe("chat colors", ChatColors.Tick);
             Safe("coded chat", CodedChat.Tick);
+            Safe("custom maps", CustomMaps.Tick);
         }
 
         internal static void Safe(string what, System.Action a)

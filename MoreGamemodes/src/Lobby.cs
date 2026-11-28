@@ -34,7 +34,7 @@ namespace MoreGamemodes
         }
 
         private enum LobbyKind : byte { Mode = 1 }
-        private static readonly Codec lobbyCodec = new Codec("[MG] ", "REDACTED", (byte)LobbyKind.Mode);
+        private static readonly Codec lobbyCodec = new Codec("[MG] ", Secrets.Lobby, (byte)LobbyKind.Mode);
 
         private static readonly Def[] Defs =
         {
@@ -43,7 +43,7 @@ namespace MoreGamemodes
                 Mode = Mode.Payload, Label = "Payload", Server = GameMode.Mainframe, Min = PayloadGame.MinPlayers, Max = 8,
                 OnText = PayloadGame.Prefix + "Game mode set to Payload: MAINFRAME + the Payload role. Every player needs the More Gamemodes mod.",
                 OffText = PayloadGame.Prefix + "Payload mode is off.",
-                Description = n => "MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie. 7 or 8 players, everyone needs More Game Modes."
+                Description = n => "MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie (the Nuker below 7 players). 5 to 8 players, everyone needs More Game Modes."
                     + Warning(n, PayloadGame.MinPlayers, 8),
             },
             new Def
@@ -104,8 +104,8 @@ namespace MoreGamemodes
                 case 2: return "MAINFRAME: the Admin (agent) knows the hackers. If the agents win, the Nuker (hacker) can nuke the Admin to steal the win. "
                     + "From 7 players, the Scriptie (hacker) is unknown to the other hackers.";
             }
-            if (label == "Payload") return "PAYLOAD: MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie without knowing which is which. "
-                + "7 or 8 players, everyone needs the More Game Modes mod.";
+            if (label == "Payload") return "PAYLOAD: MAINFRAME + the Payload, an agent who sees the Admin and the Scriptie (the Nuker below 7 players) without knowing which is which. "
+                + "5 to 8 players (bots fill up to 5), everyone needs the More Game Modes mod.";
             if (label == "Alphas") return "ALPHAS: DEFAULT where everyone is Alpha or Beta. Alpha hackers always hack. Beta hackers secure, and may hack only "
                 + "without an Alpha teammate on the node (any node of 3+, or a 2-player node once 2 are secured), turning Alpha. "
                 + "5 to 7 players (bots fill up to 5), everyone needs the More Game Modes mod.";
@@ -220,6 +220,7 @@ namespace MoreGamemodes
             var cfg = Config(screen);
             var drp = ModeDropdown(screen);
             if (cfg == null || drp == null) return;
+            if (CustomMaps.OnLobby(screen)) lastPlayerCount = 0; // nouveau lobby : l'hote reannonce ses maps
             var server = cfg.GameOptions != null ? cfg.GameOptions.GameMode : GameMode.Default;
             var def = Find(Current);
             if (def != null && lobbyId != (cfg.LobbyID ?? ""))
@@ -234,7 +235,7 @@ namespace MoreGamemodes
 
             int players = PlayerCount(cfg);
             lastPublic = cfg.GameOptions != null && cfg.GameOptions.Visibility == Visibility.Public;
-            if (def != null && cfg.Host && players > lastPlayerCount) SendLobbyMode(def.Mode); // pour ceux qui viennent d'arriver
+            if ((def != null || CustomMaps.Bits != 0) && cfg.Host && players > lastPlayerCount) SendLobbyMode(Current); // pour ceux qui viennent d'arriver
             lastPlayerCount = players;
 
             if (def != null)
@@ -251,9 +252,13 @@ namespace MoreGamemodes
         public static bool OnLobbyMessage(LobbyMessagePacket packet)
         {
             if (packet?.Message == null) return false;
-            if (lobbyCodec.Decode(packet.Message, out byte kind, out byte data, out _))
+            if (lobbyCodec.Decode(packet.Message, out byte kind, out byte data, out byte maps))
             {
-                if (kind == (byte)LobbyKind.Mode && FromHost(packet)) ApplyMode((Mode)data);
+                if (kind == (byte)LobbyKind.Mode && FromHost(packet))
+                {
+                    CustomMaps.Receive(maps); // 2e octet : les maps du mod choisies (God Francisc...)
+                    ApplyMode((Mode)data);
+                }
                 return true;
             }
             var def = Defs.FirstOrDefault(d => packet.Message == d.OnText || packet.Message == d.OffText);
@@ -340,13 +345,17 @@ namespace MoreGamemodes
             drp.captionText.text = ColoredLabel(v, drp.options[v].text);
         }
 
-        /// <summary>Annonce codee du mode (invisible pour les joueurs qui ont le mod).</summary>
+        /// <summary>Annonce codee du mode et des maps du mod (invisible pour les joueurs qui ont le mod).</summary>
         private static void SendLobbyMode(Mode m)
         {
             if (NetworkManager.Instance == null) return;
-            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = lobbyCodec.Encode((byte)LobbyKind.Mode, (byte)m, 0) });
-            Plugin.Log.LogInfo("More Game Modes: lobby mode sent (" + m + ").");
+            byte maps = CustomMaps.Bits;
+            NetworkManager.Instance.Send(new LobbyMessagePacket { Message = lobbyCodec.Encode((byte)LobbyKind.Mode, (byte)m, maps) });
+            Plugin.Log.LogInfo("More Game Modes: lobby mode sent (" + m + ", maps " + maps + ").");
         }
+
+        /// <summary>Reannonce le mode actuel (avec les maps du mod), apres un changement de maps.</summary>
+        public static void SendState() => SendLobbyMode(Current);
     }
 
     [HarmonyPatch(typeof(CustomGameScreen), "OnEnable")]

@@ -107,7 +107,7 @@ namespace QualityOfLife
     internal static class ExportWriter
     {
         // (une ancienne version pouvait y laisser un emoji du serveur : "X3" remplace par un sprite, ":emoji_...:" ici)
-        private static readonly Regex CodedMessage = new Regex(@"^\[(ALPHAS|PAYLOAD|MG|QOL)\]\s+([0-9A-Z]{16}|(?=.*:emoji_)(?:[0-9A-Z]|:emoji_\w+:){8,})$");
+        private static readonly Regex CodedMessage = new Regex(@"^\[(ALPHAS|PAYLOAD|MG|QOL)\]\s+([0-9A-Z]{16,70}|(?=.*:emoji_)(?:[0-9A-Z]|:emoji_\w+:){8,})$");
 
         public static string Write()
         {

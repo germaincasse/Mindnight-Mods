@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
@@ -9,9 +10,9 @@ using UnityEngine;
 namespace MoreGamemodes
 {
     /// <summary>
-    /// Partie de test hors ligne de QualityOfLife (si ce mod est installe) : on lui signale que le mode PAYLOAD
-    /// existe, et quand il est choisi, nos bots y jouent l'Admin et le Scriptie (l'Admin te choisit comme Payload).
-    /// Tout passe par reflexion : le mod Payload fonctionne aussi sans QualityOfLife.
+    /// Partie de test hors ligne de QualityOfLife (si ce mod est installe) : on lui signale que les modes PAYLOAD et
+    /// ALPHAS existent, et quand l'un est choisi, nos bots y jouent comme de vrais joueurs (chacun avec sa paire de cles).
+    /// Tout passe par reflexion : les modes fonctionnent aussi sans QualityOfLife.
     /// </summary>
     internal static class SandboxBridge
     {
@@ -51,87 +52,156 @@ namespace MoreGamemodes
         private static void BotChat(int slot, string text) =>
             bridge?.GetMethod("BotChat", BindingFlags.Public | BindingFlags.Static)?.Invoke(null, new object[] { slot, text });
 
-        /// <summary>Les bots font les memes trois tours de messages que de vrais joueurs.</summary>
+        private static int Seats(PlayManager pm) => pm.GuysList.Count == 0 ? 0 : pm.GuysList.Max(g => g.Slot) + 1;
+
+        /// <summary>Chaque bot publie sa cle, puis on attend celles de tout le monde (la tienne comprise).</summary>
+        private static IEnumerator SendKeys(PlayManager pm, SecretChannel ch, Dictionary<int, Identity> ids, Func<bool> running)
+        {
+            float t0 = Time.time;
+            var order = ids.Keys.OrderBy(_ => rng.Next()).ToList();
+            var times = order.Select(_ => 0.1f + (float)rng.NextDouble() * 0.3f).OrderBy(t => t).ToList();
+            for (int i = 0; i < order.Count; i++)
+            {
+                while (Time.time < t0 + times[i]) { if (!running()) yield break; yield return null; }
+                BotChat(order[i], ch.KeyMessage(ids[order[i]]));
+            }
+            while (!pm.GuysList.All(g => ch.HasKey(g.Slot)) && Time.time < t0 + 3f) { if (!running()) yield break; yield return null; }
+        }
+
+        // ------------------------------------------------------------------ mode PAYLOAD
+
+        /// <summary>Les bots font les memes tours de messages que de vrais joueurs : cle, champs chiffres, annonce.</summary>
         public static IEnumerator PlayBots(PlayManager pm)
         {
             int local = Get<int>("LocalSlot");
             int first = Get<int>("FirstSlot");
             int[] hackers = Get<int[]>("Hackers") ?? new int[0];
             int[] bots = Get<int[]>("Bots") ?? new int[0];
-            // roles MAINFRAME tires par la partie de test (Admin parmi les agents, Scriptie a partir de 7 joueurs)
+            // roles MAINFRAME tires par la partie de test (Admin parmi les agents, Nuker parmi les hackers, Scriptie a 7+)
             int admin = Get<int>("AdminSlot");
             int scriptie = Get<int>("ScriptieSlot");
+            int nuker = HasProperty("NukerSlot") ? Get<int>("NukerSlot") : -1;
+            bool withScriptie = PayloadGame.DecoyRole(pm.GuysList.Count) == Mindnight.Data.GuyRole.Scriptie;
+            int decoy = withScriptie ? scriptie : nuker;
             // Payload choisi par la partie de test selon le role demande ; -1 : c'est toi l'Admin, ton mod le choisit.
             int payload = HasProperty("PayloadSlot") ? Get<int>("PayloadSlot") : local;
-            Plugin.Log.LogInfo($"Payload (test game): Admin = slot {admin}, Scriptie = slot {scriptie}, Payload = slot {payload} (you are slot {local}).");
+            Plugin.Log.LogInfo($"Payload (test game): Admin = slot {admin}, decoy = slot {decoy} ({(withScriptie ? "Scriptie" : "Nuker")}), Payload = slot {payload} (you are slot {local}).");
 
+            var ch = PayloadGame.Channel;
+            var ids = bots.ToDictionary(b => b, b => ch.NewIdentity());
             float t0 = Time.time;
-            var order = bots.OrderBy(_ => rng.Next()).ToList();
-            // tour 1 : chaque bot parle a un instant au hasard dans la premiere demi-seconde
-            var times = order.Select(_ => 0.2f + (float)rng.NextDouble() * 0.3f).OrderBy(t => t).ToList();
-            for (int i = 0; i < order.Count; i++)
+            yield return SendKeys(pm, ch, ids, () => Running(pm));
+            if (!Running(pm)) yield break;
+
+            int seats = Seats(pm);
+            foreach (int b in bots.OrderBy(_ => rng.Next()))
             {
-                while (Time.time < t0 + times[i]) { if (!Running(pm)) yield break; yield return null; }
-                int b = order[i];
-                var kind = b == admin ? PayloadGame.Kind.Admin : b == scriptie ? PayloadGame.Kind.Scriptie : PayloadGame.Kind.Nothing;
-                BotChat(b, PayloadGame.Encode(kind, b == admin ? payload : -1));
-            }
-            // tour 2 : un bot Payload confirme, les autres ne disent rien de particulier
-            while (Time.time < t0 + PayloadGame.Round2) { if (!Running(pm)) yield break; yield return null; }
-            if (payload < 0) payload = PayloadGame.PayloadSlot; // choisi par ton mod (tu es l'Admin)
-            foreach (int b in order)
-            {
-                yield return new WaitForSeconds((float)rng.NextDouble() * 0.04f);
+                yield return new WaitForSeconds(0.05f + (float)rng.NextDouble() * 0.15f);
                 if (!Running(pm)) yield break;
-                var kind = b == payload ? (admin >= 0 && scriptie >= 0 ? PayloadGame.Kind.PayloadReady : PayloadGame.Kind.PayloadMissing) : PayloadGame.Kind.Nothing;
-                BotChat(b, PayloadGame.Encode(kind, -1));
+                Func<int, byte> data = r => PayloadGame.DataNone;
+                if (b == admin) data = r => r == payload ? PayloadGame.DataAdmin : PayloadGame.DataNone;
+                else if (b == decoy) data = r => !withScriptie && hackers.Contains(r) ? PayloadGame.DataNone : PayloadGame.DataDecoy;
+                BotChat(b, ch.Vector(ids[b], PayloadGame.TypeRoles, b, seats, data));
             }
-            // tour 3 : si le joueur 1 est un bot, c'est lui qui annonce
-            while (Time.time < t0 + PayloadGame.Round3 + 0.1f) { if (!Running(pm)) yield break; yield return null; }
-            if (first != local) BotChat(first, PayloadGame.ReadyText());
+            // si le joueur 1 est un bot, c'est lui qui annonce
+            while (!PayloadGame.Ready && Time.time < t0 + PayloadGame.AnnounceBy) { if (!Running(pm)) yield break; yield return null; }
+            yield return new WaitForSeconds(0.4f);
+            if (Running(pm) && first != local) BotChat(first, PayloadGame.ReadyText());
+        }
+
+        /// <summary>Fin de partie : un Admin bot dit qui etait le Payload, comme le ferait son mod.</summary>
+        public static void RevealPayloadBots()
+        {
+            int local = Get<int>("LocalSlot");
+            int admin = Get<int>("AdminSlot");
+            int payload = HasProperty("PayloadSlot") ? Get<int>("PayloadSlot") : -1;
+            if (admin >= 0 && admin != local && payload >= 0) BotChat(admin, PayloadGame.RevealFor(payload));
         }
 
         private static bool Running(PlayManager pm) => PayloadSelected && PlayManager.Instance == pm;
 
         // ------------------------------------------------------------------ mode ALPHAS
 
+        /// <summary>Alignements de depart de la partie de test, connus des bots (-1 avant la distribution).</summary>
+        public static int AlphasMask { get; private set; } = -1;
+
+        /// <summary>Alignement reel d'un siege pour les bots de la partie de test (0 hors partie de test).</summary>
+        public static int AlphasTruth(int slot)
+        {
+            if (!AlphasSelected || AlphasMask < 0 || slot < 0) return 0;
+            bool alpha = ((AlphasMask >> slot) & 1) == 1 || AlphasGame.AlignmentOf(slot) == AlphasGame.Alpha;
+            return alpha ? AlphasGame.Alpha : AlphasGame.Beta;
+        }
+
+        private static byte Bit(int mask, int slot) => (byte)(((mask >> slot) & 1) == 1 ? AlphasGame.Alpha : AlphasGame.Beta);
+
         /// <summary>
-        /// Les bots font comme de vrais joueurs : si le joueur 1 est un bot, il tire et envoie les alignements, puis
-        /// chaque bot confirme ce qu'il a recu, et le bot qui a distribue annonce le resultat.
+        /// Les bots font comme de vrais joueurs : chacun publie sa cle ; si le joueur 1 est un bot, il tire et envoie les
+        /// alignements ; puis chaque bot envoie le sien a ses coequipiers, et le bot qui a distribue annonce le resultat.
         /// </summary>
         public static IEnumerator PlayAlphasBots(PlayManager pm)
         {
+            AlphasMask = -1;
             int local = Get<int>("LocalSlot");
             int first = Get<int>("FirstSlot");
             int[] bots = Get<int[]>("Bots") ?? new int[0];
+            int[] hackers = Get<int[]>("Hackers") ?? new int[0];
             bool botHandsOut = first != local;
+
+            var ch = AlphasGame.Channel;
+            var ids = bots.ToDictionary(b => b, b => ch.NewIdentity());
+            yield return SendKeys(pm, ch, ids, () => RunningAlphas(pm));
+            if (!RunningAlphas(pm)) yield break;
+            int seats = Seats(pm);
 
             if (botHandsOut)
             {
-                yield return new WaitForSeconds(0.3f + (float)rng.NextDouble() * 0.3f);
+                yield return new WaitForSeconds(0.1f + (float)rng.NextDouble() * 0.2f);
                 if (!RunningAlphas(pm)) yield break;
                 var slots = pm.GuysList.Where(g => g != null).Select(g => g.Slot).OrderBy(_ => rng.Next()).ToList();
                 var c = AlphasGame.Composition(slots.Count) ?? new[] { slots.Count / 2, slots.Count / 2, slots.Count % 2 };
                 int m = 0;
                 for (int i = 0; i < slots.Count; i++)
                     if (i < c[0] || (i >= c[0] + c[1] && rng.Next(2) == 0)) m |= 1 << slots[i];
-                BotChat(first, AlphasGame.EncodeFor(AlphasGame.Kind.Assign, m));
+                AlphasMask = m;
+                BotChat(first, ch.Vector(ids[first], AlphasGame.TypeDeal, first, seats, r => Bit(m, r)));
             }
-
-            // chaque bot (sauf celui qui a distribue) confirme une fois les alignements recus
-            float t0 = Time.time;
-            while (AlphasGame.Mask < 0 && Time.time < t0 + 6f) { if (!RunningAlphas(pm)) yield break; yield return null; }
-            int mask = AlphasGame.Mask;
+            else
+            {
+                // c'est toi qui distribues : les bots lisent ton tirage (hors ligne, rien a cacher)
+                float t0 = Time.time;
+                while (AlphasGame.FullMask < 0 && Time.time < t0 + 6f) { if (!RunningAlphas(pm)) yield break; yield return null; }
+                AlphasMask = AlphasGame.FullMask;
+            }
+            int mask = AlphasMask;
             if (mask < 0) yield break;
-            foreach (int b in bots.Where(b => b != first).OrderBy(_ => rng.Next()))
+
+            // chaque bot envoie son alignement a ses coequipiers hackers (ce message vaut "bien recu")
+            foreach (int b in bots.OrderBy(_ => rng.Next()))
             {
                 yield return new WaitForSeconds(0.2f + (float)rng.NextDouble() * 0.4f);
                 if (!RunningAlphas(pm)) yield break;
-                BotChat(b, AlphasGame.EncodeFor(AlphasGame.Kind.Ack, mask));
+                bool hacker = hackers.Contains(b);
+                byte mine = Bit(mask, b);
+                BotChat(b, ch.Vector(ids[b], AlphasGame.TypeShare, b, seats, r => hacker && hackers.Contains(r) ? mine : (byte)0));
             }
             if (!botHandsOut) yield break;
             yield return new WaitForSeconds(2f);
             if (RunningAlphas(pm)) BotChat(first, AlphasGame.ReadyText());
+        }
+
+        /// <summary>Fin de partie : chaque bot revele son alignement de depart, comme le ferait son mod.</summary>
+        public static IEnumerator RevealAlphasBots(PlayManager pm)
+        {
+            int mask = AlphasMask;
+            int[] bots = Get<int[]>("Bots") ?? new int[0];
+            if (mask < 0) yield break;
+            foreach (int b in bots.OrderBy(_ => rng.Next()))
+            {
+                yield return new WaitForSeconds(0.1f + (float)rng.NextDouble() * 0.2f);
+                if (PlayManager.Instance != pm) yield break;
+                BotChat(b, AlphasGame.RevealFor(Bit(mask, b), false));
+            }
         }
 
         private static bool RunningAlphas(PlayManager pm) => AlphasSelected && PlayManager.Instance == pm;

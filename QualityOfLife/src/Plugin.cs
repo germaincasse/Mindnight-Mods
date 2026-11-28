@@ -16,8 +16,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "Quality Of Life"; // nom affiche (fichiers et dossiers : QualityOfLife)
         public const string Author = "Plimpton";
-        public const string Version = "7.1";
-        public const string RepoUrl = "https://github.com/germaincasse/Mindnight-Mods";
+        public const string Version = "8.0";
     }
 
     [BepInPlugin(ModInfo.Guid, "QualityOfLife", ModInfo.Version)]
@@ -104,6 +103,50 @@ namespace QualityOfLife
             Sandbox.Quiet = quiet && Sandbox.Active;
         }
 
+        /// <summary>Commande de test "click chemin" : bouton actif dont le chemin se termine par ce texte (ex. "marketscreen/buttons/redeembutton").</summary>
+        /// <summary>Test : arbre du decor de la map chargee (scene du SubsceneManager), avec les composants.</summary>
+        private static void DumpBackgroundScene()
+        {
+            var sub = Mindnight.SubsceneManager.Instance;
+            if (sub == null) { Log.LogInfo("dumpbg: no background scene."); return; }
+            var sb = new System.Text.StringBuilder("Background scene " + sub.gameObject.scene.name + ":\n");
+            void Walk(Transform t, int depth)
+            {
+                if (depth > 5) return;
+                sb.Append(new string(' ', depth * 2)).Append(t.name).Append(t.gameObject.activeSelf ? "" : " (off)").Append(" ::");
+                foreach (var c in t.GetComponents<Component>())
+                {
+                    if (c == null || c is Transform) continue;
+                    sb.Append(' ').Append(c.GetType().Name);
+                    if (c is Canvas cv) sb.Append($"(mode={cv.renderMode} order={cv.sortingOrder} layer={cv.sortingLayerName})");
+                    if (c is SpriteRenderer sr) sb.Append($"(spr={(sr.sprite != null ? sr.sprite.name : "null")} order={sr.sortingOrder} layer={sr.sortingLayerName})");
+                    if (c is UnityEngine.UI.Image im) sb.Append($"(spr={(im.sprite != null ? im.sprite.name : "null")})");
+                }
+                if (t is RectTransform rt) sb.Append($" [aMin{rt.anchorMin} aMax{rt.anchorMax} size{rt.rect.size}]");
+                else sb.Append($" [pos{t.localPosition} sc{t.localScale}]");
+                sb.Append('\n');
+                int n = 0;
+                foreach (Transform c in t) if (n++ < 25) Walk(c, depth + 1);
+            }
+            foreach (var root in sub.gameObject.scene.GetRootGameObjects()) Walk(root.transform, 0);
+            Log.LogInfo(sb.ToString());
+        }
+
+        private static void ClickButton(string path)
+        {
+            foreach (var b in Resources.FindObjectsOfTypeAll<UnityEngine.UI.Button>())
+            {
+                if (b == null || !b.gameObject.activeInHierarchy) continue;
+                string full = b.name;
+                for (var t = b.transform.parent; t != null; t = t.parent) full = t.name + "/" + full;
+                if (!full.ToLowerInvariant().EndsWith(path)) continue;
+                Log.LogInfo("Test click: " + full);
+                b.onClick.Invoke();
+                return;
+            }
+            Log.LogWarning("Test click: no active button ends with " + path);
+        }
+
         private void Update()
         {
             if (!loggedUpdate)
@@ -184,6 +227,20 @@ namespace QualityOfLife
                     else if (cmd.StartsWith("bans "))Features.Safe("cmd bans", () => Tournament.HostBans.Value = int.Parse(cmd.Substring(5)));
                     else if (cmd.StartsWith("timelimit ")) Features.Safe("cmd timelimit", () => TimeLimit.SetActive(int.Parse(cmd.Substring(10))));
                     else if (cmd.StartsWith("elapsed ")) Features.Safe("cmd elapsed", () => Game.S.StartUtcTicks = System.DateTime.UtcNow.AddSeconds(-double.Parse(cmd.Substring(8), System.Globalization.CultureInfo.InvariantCulture)).Ticks);
+                    else if (cmd.StartsWith("click ")) Features.Safe("cmd click", () => ClickButton(cmd.Substring(6)));
+                    else if (cmd.StartsWith("dumpname ")) Features.Safe("cmd dumpname", () => VoteHistoryDump.DumpTransform(Resources.FindObjectsOfTypeAll<Transform>().FirstOrDefault(t => t.gameObject.scene.IsValid() && t.name.ToLowerInvariant() == cmd.Substring(9))));
+                    else if (cmd == "dumpbg") Features.Safe("cmd dumpbg", DumpBackgroundScene);
+                    else if (cmd.StartsWith("badgetest ")) Features.Safe("cmd badgetest", () => ModBadges.OnLobbyMessage(new Mindnight.Packets.Serverbound.LobbyMessagePacket
+                    {
+                        Message = cmd.StartsWith("badgetest mg ") ? "[PlimpMods] More Game Modes 2.3" : ModBadges.Message(),
+                        Sender = new Mindnight.Packets.Clientbound.LobbyPlayer { Nickname = cmd.Substring(cmd.LastIndexOf(' ') + 1) },
+                    }));
+                    else if (cmd == "lobbyprivate") Features.Safe("cmd lobbyprivate", () =>
+                        Traverse.Create(UnityEngine.Object.FindObjectOfType<Mindnight.UI.Screens.CustomGameScreen>()).Field("drpVisibility").GetValue<UnityEngine.UI.Dropdown>().value = 0);
+                    else if (cmd.StartsWith("testmap ")) Features.Safe("cmd testmap", () => Sandbox.TestMap = (Map)int.Parse(cmd.Substring(8)));
+                    else if (cmd == "godmap") Features.Safe("cmd godmap", () => { var f = AccessTools.Field(AccessTools.TypeByName("MoreGamemodes.CustomMaps"), "DebugForce"); f?.SetValue(null, !(bool)f.GetValue(null)); Log.LogInfo("godmap: " + f?.GetValue(null)); });
+                    else if (cmd == "favorites") Features.Safe("cmd favorites", () => FavoritesPopup.Toggle(null));
+                    else if (cmd.StartsWith("foldnode ")) Features.Safe("cmd foldnode", () => AccessTools.Method(typeof(VoteHistoryView), "ToggleNode").Invoke(null, new object[] { int.Parse(cmd.Substring(9)) }));
                     else if (cmd == "loadshot") LoadingTip.DebugCapture = true;
                     else if (cmd == "fakeoutdated") Features.Safe("cmd fakeoutdated", () => UpdateGuard.Show(new System.Collections.Generic.List<string> { "Quality Of Life v" + ModInfo.Version + " (latest: v9.9.9)" }));
                     else if (cmd == "leave") Features.Safe("cmd leave", () => Mindnight.PlayManager.Instance?.BackToMainMenu());

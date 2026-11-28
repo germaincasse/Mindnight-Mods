@@ -392,6 +392,7 @@ namespace QualityOfLife
         private static void Prefix(GameFoundPacket gameFoundPacket)
         {
             if (gameFoundPacket != null) CountryFlags.LastMatchType = gameFoundPacket.MatchType;
+            Features.Safe("favorites close", FavoritesPopup.Close); // partie trouvee : le panneau des favoris disparait
         }
     }
 

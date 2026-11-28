@@ -62,6 +62,7 @@ namespace QualityOfLife
             if (g == null || !Game.Active) return;
             if (!Settings.PlayerNotes.Value && !Settings.PlayerTags.Value) return;
             Build();
+            UIKit.SetFontSize(input, Settings.NotesFontSize);
             current = g;
             root.gameObject.SetActive(true); // avant Position : la hauteur d'une fiche inactive n'est pas calculee
             Fill();
@@ -80,6 +81,7 @@ namespace QualityOfLife
         /// <summary>Met a jour le contenu (options modifiees, filtre de chat change...).</summary>
         public static void Refresh()
         {
+            UIKit.SetFontSize(input, Settings.NotesFontSize); // taille du texte du chat
             if (!IsOpen) return;
             if (!Game.Active || (!Settings.PlayerNotes.Value && !Settings.PlayerTags.Value))
             {
@@ -349,7 +351,7 @@ namespace QualityOfLife
             }
 
             // notes
-            input = UIKit.Input(root, "Notes", "Notes about this player...", 20, true);
+            input = UIKit.Input(root, "Notes", "Notes about this player...", Settings.NotesFontSize, true);
             input.gameObject.AddComponent<LayoutElement>().preferredHeight = 130;
             input.onValueChanged.AddListener(v =>
             {

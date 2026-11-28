@@ -1,5 +1,5 @@
 diff --git a/QualityOfLife/src/Features/Features.cs b/QualityOfLife/src/Features/Features.cs
-index 653c407..f677713 100644
+index cb789e6..0766d28 100644
 --- a/QualityOfLife/src/Features/Features.cs
 +++ b/QualityOfLife/src/Features/Features.cs
 @@ -22,6 +22,8 @@ namespace QualityOfLife
@@ -27,13 +27,12 @@ index 653c407..f677713 100644
                  ExportFeature.Detach();
                  PlayersFeature.Detach();
                  Hammer.Detach();
-@@ -74,6 +78,7 @@ namespace QualityOfLife
+@@ -75,5 +79,6 @@ namespace QualityOfLife
              Safe("pause menu", PauseMenu.Tick, once: true);
              Safe("popup tick", NotesPopup.Tick, once: true);
              Safe("hammer tick", Hammer.Tick, once: true);
 +            Safe("pause tick", GamePause.Tick, once: true);
              Safe("sandbox", Sandbox.Tick, once: true);
-             Safe("sandbox buttons", SandboxButtons.Tick, once: true);
              Safe("badge", ModBadge.Tick, once: true);
 diff --git b/QualityOfLife/src/Features/GamePause.cs b/QualityOfLife/src/Features/GamePause.cs
 new file mode 100644
@@ -522,10 +521,10 @@ index 0000000..143e70f
 +    }
 +}
 diff --git a/QualityOfLife/src/Features/GameTimer.cs b/QualityOfLife/src/Features/GameTimer.cs
-index f5a7af6..2156d02 100644
+index e3fc860..986283d 100644
 --- a/QualityOfLife/src/Features/GameTimer.cs
 +++ b/QualityOfLife/src/Features/GameTimer.cs
-@@ -152,7 +152,7 @@ namespace QualityOfLife
+@@ -156,7 +156,7 @@ namespace QualityOfLife
              var s = Game.S;
              if (s == null || s.StartUtcTicks == 0) return false;
              long end = s.Ended && s.EndUtcTicks > 0 ? s.EndUtcTicks : DateTime.UtcNow.Ticks;
@@ -732,12 +731,12 @@ index 0000000..e318651
 +    }
 +}
 diff --git a/QualityOfLife/src/Features/Tournament.cs b/QualityOfLife/src/Features/Tournament.cs
-index aada859..a89d5a2 100644
+index aa01a4c..1e055b3 100644
 --- a/QualityOfLife/src/Features/Tournament.cs
 +++ b/QualityOfLife/src/Features/Tournament.cs
 @@ -39,6 +39,9 @@ namespace QualityOfLife
          private const byte KindRules = 1, KindOptions = 3;
-         private static readonly QolCodec codec = new QolCodec(Prefix, "REDACTED", KindOptions);
+         private static readonly QolCodec codec = new QolCodec(Prefix, Secrets.Rules, KindOptions);
  
 +        /// <summary>Message code de la pause votee (GamePause).</summary>
 +        public static string EncodePause(byte op, byte round, byte arg, byte arg2) => codec.Encode(GamePause.Kind, op, round, arg, arg2);
@@ -787,7 +786,7 @@ index aada859..a89d5a2 100644
              {
                  var m = packet.Chat[i];
 diff --git a/QualityOfLife/src/OptionIcons.cs b/QualityOfLife/src/OptionIcons.cs
-index 485d5c6..febc936 100644
+index b048293..350adb3 100644
 --- a/QualityOfLife/src/OptionIcons.cs
 +++ b/QualityOfLife/src/OptionIcons.cs
 @@ -53,6 +53,21 @@ namespace QualityOfLife
@@ -813,10 +812,10 @@ index 485d5c6..febc936 100644
              ["VoteFor"] = new[]
              {
 diff --git a/QualityOfLife/src/Patches.cs b/QualityOfLife/src/Patches.cs
-index b18837c..7a99ccb 100644
+index 747e1e7..46721cc 100644
 --- a/QualityOfLife/src/Patches.cs
 +++ b/QualityOfLife/src/Patches.cs
-@@ -73,13 +73,21 @@ namespace QualityOfLife
+@@ -80,13 +80,21 @@ namespace QualityOfLife
      [HarmonyPatch(typeof(PlayManager), "OnSelectPhaseStart")]
      internal static class Patch_SelectPhaseStart
      {
@@ -841,10 +840,10 @@ index b18837c..7a99ccb 100644
  
      // ------------------------------------------------------------------ chat
 diff --git a/QualityOfLife/src/Plugin.cs b/QualityOfLife/src/Plugin.cs
-index e32c15b..84004eb 100644
+index f662f2f..4ca3001 100644
 --- a/QualityOfLife/src/Plugin.cs
 +++ b/QualityOfLife/src/Plugin.cs
-@@ -155,6 +155,9 @@ namespace QualityOfLife
+@@ -171,6 +171,9 @@ namespace QualityOfLife
                          if (p.Length > 4) d.Notes = p[4];
                          PlayersFeature.UpdateBadge(Game.PM.GuyArray[int.Parse(p[1])]);
                      });
@@ -855,7 +854,7 @@ index e32c15b..84004eb 100644
                      else if (cmd.StartsWith("fails ")) Features.Safe("cmd fails", () => Game.PM.ui.pnlProposal.SetProposals(int.Parse(cmd.Substring(6))));
                      else if (cmd.StartsWith("chatsize ")) Features.Safe("cmd chatsize", () => { var p = cmd.Substring(9).Split(' '); ChatResize.SetSize(new Vector2(float.Parse(p[0]), float.Parse(p[1]))); ChatResize.SaveSize(); });
 diff --git a/QualityOfLife/src/Sandbox.cs b/QualityOfLife/src/Sandbox.cs
-index a76ae7c..88dfa7b 100644
+index 3e9aca9..d556b75 100644
 --- a/QualityOfLife/src/Sandbox.cs
 +++ b/QualityOfLife/src/Sandbox.cs
 @@ -116,6 +116,7 @@ namespace QualityOfLife
@@ -892,11 +891,11 @@ index a76ae7c..88dfa7b 100644
 +            bool paused = false;
 +            Features.Safe("pause send", () => paused = GamePause.Intercept(msg));
 +            if (paused) return false; // partie en pause : aucune proposition ne part
+             if (Passing.Blocks(msg)) return false;
              if (Sandbox.Active)
              {
-                 Sandbox.OnSend(msg);
 diff --git a/QualityOfLife/src/Settings.cs b/QualityOfLife/src/Settings.cs
-index bbc5e54..dc47070 100644
+index 75c55d5..c599c33 100644
 --- a/QualityOfLife/src/Settings.cs
 +++ b/QualityOfLife/src/Settings.cs
 @@ -12,7 +12,7 @@ namespace QualityOfLife
@@ -907,8 +906,8 @@ index bbc5e54..dc47070 100644
 +        ChatTimestamps, ChatTextSize, ChatResize, NotesAndTags, ChatFilter, GamePause,
      }
  
-     /// <summary>Une ligne du panneau de parametres : case a cocher (Entry), valeur a faire defiler (Choice) ou bouton (OnClick).</summary>
-@@ -109,6 +109,7 @@ namespace QualityOfLife
+     /// <summary>Une ligne du panneau de parametres : case a cocher (Entry), slider (Choice) ou bouton (OnClick).</summary>
+@@ -107,6 +107,7 @@ namespace QualityOfLife
          public static BoolOption GameTimer;
          public static BoolOption GameModeBadge;
          public static BoolOption DetailedVotes;
@@ -916,7 +915,7 @@ index bbc5e54..dc47070 100644
          public static BoolOption ChatTimestamps;
          public static BoolOption TimestampSeconds;
          public static IntOption ChatTextSize;
-@@ -135,6 +136,7 @@ namespace QualityOfLife
+@@ -134,6 +135,7 @@ namespace QualityOfLife
              GameTimer = new BoolOption(Add(cfg, CatGame, "Game", "Timer", true, "Show game timer", "Total game duration", QualityOfLife.Ban.GameTimer), QualityOfLife.Ban.GameTimer);
              GameModeBadge = new BoolOption(Add(cfg, CatGame, "Game", "ModeBadge", true, "Show game mode", "Shows the game mode at the top of the screen (DEFAULT, BLIND HACKERS, MAINFRAME, PAYLOAD, ALPHAS)", QualityOfLife.Ban.GameMode), QualityOfLife.Ban.GameMode);
              DetailedVotes = new BoolOption(Add(cfg, CatGame, "Game", "DetailedVoteHistory", true, "Better vote history", "VOTE HISTORY tab: every proposal of every node (who proposed, the team, the votes), not only the team that went. Off: the game's table.", QualityOfLife.Ban.DetailedVotes), QualityOfLife.Ban.DetailedVotes);
@@ -925,35 +924,35 @@ index bbc5e54..dc47070 100644
              ChatTimestamps = new BoolOption(Add(cfg, CatChat, "Chat", "Timestamps", true, "Show chat timestamps", "Shows the time of each chat message", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
              TimestampSeconds = new BoolOption(Add(cfg, CatChat, "Chat", "TimestampSeconds", false, "  With seconds", "Timestamps as HH:MM:SS instead of HH:MM", QualityOfLife.Ban.ChatTimestamps), QualityOfLife.Ban.ChatTimestamps);
 diff --git a/QualityOfLife/src/Store.cs b/QualityOfLife/src/Store.cs
-index 6ee06e9..597fe2a 100644
+index a0d1199..3dbf3bf 100644
 --- a/QualityOfLife/src/Store.cs
 +++ b/QualityOfLife/src/Store.cs
-@@ -50,6 +50,7 @@ namespace QualityOfLife
-         public int Bans; // fonctions interdites par l'hote (Tournament), gardees pour une reconnexion
+@@ -58,6 +58,7 @@ namespace QualityOfLife
          public int BanMods; // mods interdits par l'hote
          public int TimeLimit; // limite de temps de l'hote, en minutes (0 : aucune)
+         public bool NoPassing; // passes interdites par l'hote
 +        public long PausedTicks; // temps de pause (GamePause), retire du chrono
          public List<PlayerData> Players = new List<PlayerData>();
          public List<ChatLineData> Chat = new List<ChatLineData>();
  
-@@ -141,6 +142,7 @@ namespace QualityOfLife
-                 ["Bans"] = (long)s.Bans,
+@@ -196,6 +197,7 @@ namespace QualityOfLife
                  ["BanMods"] = (long)s.BanMods,
                  ["TimeLimit"] = (long)s.TimeLimit,
+                 ["NoPassing"] = s.NoPassing,
 +                ["PausedTicks"] = s.PausedTicks,
                  ["Players"] = players,
                  ["Chat"] = chat,
              };
-@@ -163,6 +165,7 @@ namespace QualityOfLife
-                 Bans = (int)MiniJson.Long(o, "Bans"),
+@@ -220,6 +222,7 @@ namespace QualityOfLife
                  BanMods = (int)MiniJson.Long(o, "BanMods"),
                  TimeLimit = (int)MiniJson.Long(o, "TimeLimit"),
+                 NoPassing = MiniJson.Bool(o, "NoPassing"),
 +                PausedTicks = MiniJson.Long(o, "PausedTicks"),
              };
              foreach (var item in MiniJson.List(o, "Players"))
              {
 diff --git a/README.md b/README.md
-index be7a6af..fc6f7c4 100644
+index 71a6b32..8d5f211 100644
 --- a/README.md
 +++ b/README.md
 @@ -62,6 +62,7 @@ Click the **QoL** icon in the main menu, or press **Escape** in game, to open th

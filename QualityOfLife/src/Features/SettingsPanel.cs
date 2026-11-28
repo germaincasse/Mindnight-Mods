@@ -101,7 +101,7 @@ namespace QualityOfLife
             {
                 var t = rowToggles[i];
                 if (t.Entry != null && rowChecks[i] != null) rowChecks[i].sprite = PixelArt.Checkbox(t.Entry.Value && !t.Banned);
-                if (t.Choice != null && rowValues[i] != null) rowValues[i].text = t.IsSlider ? t.Choice.Value + t.Suffix : "< " + t.Choice.Value + t.Suffix + " >";
+                if (t.Choice != null && rowValues[i] != null) rowValues[i].text = t.Choice.Value + t.Suffix;
                 if (t.Choice != null && rowSliders[i] != null) rowSliders[i].SetValueWithoutNotify((t.Choice.Value - t.Min) / (float)Mathf.Max(1, t.Step));
                 ShowBanned(i, t.Banned);
             }
@@ -338,7 +338,7 @@ namespace QualityOfLife
             rowInputs.Add(slider);
         }
 
-        /// <summary>Ligne d'option : case a cocher, ou valeur qui defile au clic ("&lt; 115% &gt;").</summary>
+        /// <summary>Ligne d'option : case a cocher, bouton ou slider.</summary>
         private static void AddRow(RectTransform parent, FeatureToggle t)
         {
             if (t.IsSlider)
@@ -352,11 +352,6 @@ namespace QualityOfLife
                 if (t.Banned) return;
                 if (t.OnClick != null) t.OnClick();
                 else if (t.Entry != null) t.Entry.Value = !t.Entry.Value;
-                else
-                {
-                    int i = Array.IndexOf(t.Values, t.Choice.Value);
-                    t.Choice.Value = t.Values[(i + 1) % t.Values.Length];
-                }
                 RefreshChecks();
             });
             var cb = row.colors;
@@ -433,6 +428,8 @@ namespace QualityOfLife
             UIKit.Tooltip(go, ModInfo.Name + " by " + ModInfo.Author + " (mod settings)");
             Plugin.Log.LogInfo("Main menu button added.");
             Features.Safe("option icons", OptionIcons.OnMainMenu);
+            Features.Safe("redeem badge", RedeemCodes.OnMainMenu);
+            Features.Safe("competitive server", () => CompetitiveServer.Inject(screen));
             Features.Safe("play menu tile", SandboxButtons.InjectPlayMenu);
         }
 

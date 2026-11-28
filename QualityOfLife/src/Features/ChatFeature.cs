@@ -394,7 +394,7 @@ namespace QualityOfLife
             var bgSprite = Theme.GameSprite("chatbackground");
             var bg = UIKit.Image(panel, "Background", bgSprite, bgSprite != null ? Color.white : Theme.InputBg, true);
             bg.rectTransform.Stretch();
-            notesInput = UIKit.Input(panel, "NotesInput", "Global notes for this game...", 20, true);
+            notesInput = UIKit.Input(panel, "NotesInput", "Global notes for this game...", Settings.NotesFontSize, true);
             notesInput.GetComponent<RectTransform>().Stretch(8, 10, 8, 10);
             loadingNotes = true;
             notesInput.text = Game.S.GlobalNotes ?? "";
@@ -468,6 +468,7 @@ namespace QualityOfLife
 
         public static void Refresh()
         {
+            UIKit.SetFontSize(notesInput, Settings.NotesFontSize); // taille du texte du chat
             if (log == null) return;
 
             bool filterOn = Settings.ChatFilter.Value;

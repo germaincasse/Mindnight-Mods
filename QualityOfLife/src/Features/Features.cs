@@ -62,11 +62,14 @@ namespace QualityOfLife
             Safe("refresh export", ExportFeature.Refresh);
             Safe("refresh popup", NotesPopup.Refresh);
             Safe("refresh panel", SettingsPanel.RefreshChecks);
+            Safe("refresh favorites", FavoriteSkins.RefreshStars);
         }
 
         public static void Tick()
         {
             Safe("timer tick", GameTimer.Tick, once: true);
+            Safe("random favorite tick", FavoriteSkins.Tick, once: true);
+            Safe("mod versions", ModVersions.Tick, once: true);
             Safe("time limit tick", TimeLimit.Tick, once: true);
             Safe("game mode tick", GameModeBadge.Tick, once: true);
             Safe("vote history tick", VoteHistoryView.Tick, once: true);
@@ -75,7 +78,6 @@ namespace QualityOfLife
             Safe("popup tick", NotesPopup.Tick, once: true);
             Safe("hammer tick", Hammer.Tick, once: true);
             Safe("sandbox", Sandbox.Tick, once: true);
-            Safe("sandbox buttons", SandboxButtons.Tick, once: true);
             Safe("badge", ModBadge.Tick, once: true);
             Safe("flags tick", CountryFlags.Tick, once: true);
         }

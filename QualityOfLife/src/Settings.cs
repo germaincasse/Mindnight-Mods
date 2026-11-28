@@ -15,7 +15,7 @@ namespace QualityOfLife
         ChatTimestamps, ChatTextSize, ChatResize, NotesAndTags, ChatFilter,
     }
 
-    /// <summary>Une ligne du panneau de parametres : case a cocher (Entry), valeur a faire defiler (Choice) ou bouton (OnClick).</summary>
+    /// <summary>Une ligne du panneau de parametres : case a cocher (Entry), slider (Choice) ou bouton (OnClick).</summary>
     internal class FeatureToggle
     {
         public string Label;
@@ -23,7 +23,6 @@ namespace QualityOfLife
         public string Category;
         public ConfigEntry<bool> Entry;
         public ConfigEntry<int> Choice;
-        public int[] Values;
         public string Suffix = "";
         public bool IsSlider;
         public int Min, Max, Step = 1;
@@ -92,7 +91,6 @@ namespace QualityOfLife
         public const string CatGame = "Game";
         public const string CatChat = "Chat";
         public const string CatMisc = "Miscellaneous";
-        public static readonly string[] Categories = { CatPlayers, CatGame, CatChat, CatMisc };
 
         // Toujours actives : la fiche du clic droit (notes, tags), l'onglet NOTES, le filtre du chat
         // et le bouton d'export de fin de partie.
@@ -112,6 +110,9 @@ namespace QualityOfLife
         public static BoolOption ChatTimestamps;
         public static BoolOption TimestampSeconds;
         public static IntOption ChatTextSize;
+
+        /// <summary>Texte des notes (d'un joueur et onglet NOTES) : 20 a 100 %, suit la taille du texte du chat.</summary>
+        public static int NotesFontSize => UnityEngine.Mathf.RoundToInt(20f * ChatTextSize.Value / 100f);
         public static BoolOption ChatResize;
         public static ConfigEntry<bool> AuthFix;
         public static ConfigEntry<bool> ModPauseMenu;
@@ -142,6 +143,9 @@ namespace QualityOfLife
             ChatResize = new BoolOption(Add(cfg, CatChat, "Chat", "Resize", true, "Chat resize", "Handle at the top right of the chat: drag it to make the chat bigger. Off: the chat keeps its original size.", QualityOfLife.Ban.ChatResize), QualityOfLife.Ban.ChatResize);
             AddAction(CatChat, "  Reset chat size", "Reset", "Puts the chat back to its original size (it also starts at that size every time you launch the game)", global::QualityOfLife.ChatResize.ResetSize, QualityOfLife.Ban.ChatResize);
 
+            // skins favoris : toujours actifs, sans option
+            global::QualityOfLife.FavoriteSkins.Bind(cfg);
+            RedeemCodes.Bind(cfg);
             AuthFix = Add(cfg, CatMisc, "Network", "LoginFix", true, "Login fix", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.", null);
 
             // Pas dans le panneau, seulement dans le fichier de config.

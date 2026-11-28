@@ -107,7 +107,7 @@ namespace QualityOfLife
                     return "MAINFRAME\n" + basics + " Hackers know each other.\n" + mainframe;
                 case "PAYLOAD":
                     return "PAYLOAD\nMAINFRAME with one more agent role.\n" +
-                           "PAYLOAD (agent): sees the Admin and the Scriptie, without knowing which is which.\n" +
+                           "PAYLOAD (agent): sees the Admin and the Scriptie (the Nuker below 7 players), without knowing which is which.\n" +
                            basics + " Hackers know each other.\n" + mainframe;
                 case "ALPHAS":
                     int n = Game.PM != null ? Game.PM.GuysList.Count : 0;

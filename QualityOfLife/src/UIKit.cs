@@ -133,6 +133,14 @@ namespace QualityOfLife
         }
 
         /// <summary>Champ de saisie (InputField legacy + MUNRO), multi-ligne si demande.</summary>
+        /// <summary>Change la taille du texte d'un champ (texte tape et texte d'aide).</summary>
+        public static void SetFontSize(QolInputField field, int size)
+        {
+            if (field == null) return;
+            if (field.textComponent != null && field.textComponent.fontSize != size) field.textComponent.fontSize = size;
+            if (field.placeholder is Text ph && ph.fontSize != size) ph.fontSize = size;
+        }
+
         public static QolInputField Input(Transform parent, string name, string placeholder, int fontSize, bool multiline)
         {
             var bg = Image(parent, name, PixelArt.InputFrame(), Color.white, true);
@@ -220,11 +228,6 @@ namespace QualityOfLife
             if (tt == null) tt = go.AddComponent<TooltipTrigger>();
             tt.tooltipString = text;
         }
-
-        public static void SafeDestroy(UnityEngine.Object o)
-        {
-            if (o != null) UnityEngine.Object.Destroy(o is Component c ? (UnityEngine.Object)c.gameObject : o);
-        }
     }
 
     /// <summary>
@@ -301,6 +304,24 @@ namespace QualityOfLife
                 return;
             }
             base.OnUpdateSelected(eventData);
+        }
+    }
+}
+
+namespace QualityOfLife
+{
+    /// <summary>
+    /// Infobulles pres du bord de l'ecran (ex. lignes des mods en bas du menu) : le jeu les ouvre sous le curseur, elles
+    /// sortaient de l'ecran. En bas, elles s'ouvrent au-dessus ; a droite, a gauche du curseur.
+    /// </summary>
+    [HarmonyLib.HarmonyPatch(typeof(TooltipSystem), nameof(TooltipSystem.ShowTooltip))]
+    internal static class Patch_TooltipEdges
+    {
+        private static void Prefix(ref bool showOnLeftSide, ref bool showOnTop)
+        {
+            var m = UnityEngine.Input.mousePosition;
+            if (m.y < UnityEngine.Screen.height * 0.3f) showOnTop = true;
+            if (m.x > UnityEngine.Screen.width * 0.75f) showOnLeftSide = true;
         }
     }
 }

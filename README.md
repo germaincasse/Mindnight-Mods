@@ -8,17 +8,17 @@ Made by **Plimpton**. If you like it, you can [buy me a coffee!](https://ko-fi.c
 
 ## Download
 
-### [Download the latest release](https://github.com/germaincasse/Mindnight-Mods/releases/latest)
+### [plimpmods.pages.dev](https://plimpmods.pages.dev)
 
 Windows: **PlimpMods-x.y.z.exe** (or **PlimpMods-Windows-vX.zip**, the same launcher with a short guide). macOS: **PlimpMods-macOS-vX.zip**. Linux / Steam Deck: **PlimpMods-Linux-vX.zip**.
 
-Windows 10/11, nothing else to install. All versions are on the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases).
+Windows 10/11, nothing else to install.
 
 > Unofficial project, not affiliated with No Moon. Everything runs on your side only: the mods add information and tools to your own screen, never send anything extra to the server, and never show hidden information.
 
 ## Install (players)
 
-1. Download **`PlimpMods-x.y.z.exe`** from the latest release (link above) and put it wherever you like.
+1. Download **`PlimpMods-x.y.z.exe`** from the site (link above) and put it wherever you like.
 2. Run it. It finds your MINDNIGHT install, sets up [BepInEx](https://github.com/BepInEx/BepInEx) (the mod loader) and downloads the mods.
 3. Click **PLAY MODDED** (it installs or updates the ticked mods, then starts the game), or **PLAY VANILLA** to play without mods. With no mod ticked, only PLAY VANILLA is offered.
 
@@ -32,14 +32,14 @@ The launcher is built from the source code in this repository (`Launcher/`), not
 
 - looks for MINDNIGHT in your Steam libraries (or the folder you pick);
 - downloads the official [BepInEx 5.4.23.6](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6) archive from the BepInEx GitHub releases and unzips it into the MINDNIGHT folder (only there);
-- downloads the mod DLLs and its own updates from the releases of this repository, and checks every file against the SHA-256 listed in the release's `manifest.json` before using it;
+- downloads the mod DLLs and its own updates from plimpmods.pages.dev, and checks every file against the SHA-256 listed in the release's `manifest.json` before using it;
 - starts the game through Steam.
 
 It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%APPDATA%` (`MindnightModsLauncher`, with its settings). You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
 
 ### macOS and Linux
 
-Download **PlimpMods-macOS-vX.zip** or **PlimpMods-Linux-vX.zip** from the [Releases page](https://github.com/germaincasse/Mindnight-Mods/releases), extract it, and double-click **PlimpMods** (no terminal needed). It shows what is installed and what is missing, installs BepInEx and the mods, and sets the Steam launch option for you when Steam is closed (otherwise it copies it to your clipboard). macOS asks to confirm the first time because the app isn't signed by Apple; the README inside each package explains every step, and `bash install.sh` does the same in a terminal.
+Download **PlimpMods-macOS-vX.zip** or **PlimpMods-Linux-vX.zip** from [plimpmods.pages.dev](https://plimpmods.pages.dev), extract it, and double-click **PlimpMods** (no terminal needed). It shows what is installed and what is missing, installs BepInEx and the mods, and sets the Steam launch option for you when Steam is closed (otherwise it copies it to your clipboard). macOS asks to confirm the first time because the app isn't signed by Apple; the README inside each package explains every step, and `bash install.sh` does the same in a terminal.
 
 ## Quality Of Life
 
@@ -101,9 +101,10 @@ Untick a mod in the launcher, or in the game by clicking the "loaded" lines at t
 - `QualityOfLife/`: the BepInEx 5 plugin (C#, Harmony patches, uGUI built at runtime).
 - `MoreGamemodes/`: the More Game Modes plugin, with the Payload and Alphas game modes (works with or without QualityOfLife; with both installed, the offline test game offers PAYLOAD and ALPHAS modes).
 - `Launcher/`: the PlimpMods launcher (WinForms, .NET Framework 4.8, no install needed; builds `PlimpMods.exe`).
-- `tools/make-release.ps1`: builds both and writes `dist/` (files + `manifest.json` with versions and SHA-256). Every build file carries its version in its name; publish them all as a GitHub release (the launcher reads `releases/latest/download/manifest.json`, which keeps its name).
+- `tools/make-release.ps1`: builds everything and writes `dist/` (files + `manifest.json` with versions and SHA-256). Every build file carries its version in its name, except `manifest.json`, which the launcher reads.
+- `tools/test-launcher.bat`: runs the launcher of `dist/` on the files of `dist/` (nothing comes from the site). `tools/deploy-pages.ps1` publishes `dist/` on the site (Cloudflare account needed).
 
-Build: `dotnet build QualityOfLife -c Release` and `dotnet build MoreGamemodes -c Release` (each copies its DLL into the game's `BepInEx/plugins` if found), then `dotnet build Launcher -c Release` (the launcher embeds both mods and BepInEx, so it can install everything without GitHub).
+Build: `dotnet build QualityOfLife -c Release` and `dotnet build MoreGamemodes -c Release` (each copies its DLL into the game's `BepInEx/plugins` if found), then `dotnet build Launcher -c Release` (the launcher embeds both mods and BepInEx, so it can install everything without a network).
 
 ## Credits
 

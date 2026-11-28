@@ -22,6 +22,15 @@
     <Reference Include="$(ManagedDir)\Assembly-CSharp*.dll;$(ManagedDir)\UnityEngine*.dll;$(ManagedDir)\Unity.*.dll" Private="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\godfrancisc.jpg" LogicalName="godfrancisc.jpg" />
+  </ItemGroup>
+
+  <!-- Cles des messages codes : src/Secrets.cs (hors git) ; sans lui, le modele aux cles nulles -->
+  <ItemGroup>
+    <Compile Remove="src\Secrets.example.cs" Condition="Exists('src\Secrets.cs')" />
+  </ItemGroup>
+
   <!-- Copie la DLL dans le dossier plugins de BepInEx apres compilation -->
   <Target Name="DeployToGame" AfterTargets="Build" Condition="Exists('$(MindnightDir)\BepInEx') And '$(Deploy)' != 'false'">
     <MakeDir Directories="$(MindnightDir)\BepInEx\plugins\MoreGamemodes" />

@@ -26,9 +26,12 @@ namespace QualityOfLife
 
         public static bool Active;
 
-        // Modes proposes dans la fenetre de la partie de test (PAYLOAD : seulement avec le mod Payload, 7 joueurs et plus)
+        /// <summary>Map de la partie de test (commande de test "testmap N").</summary>
+        public static Map TestMap = Map.SubwayNormal;
+
+        // Modes proposes dans la fenetre de la partie de test (PAYLOAD : seulement avec le mod More Game Modes, 5 joueurs et plus)
         public const string ModeDefault = "DEFAULT", ModeBlind = "BLIND HACKER", ModeMainframe = "MAINFRAME", ModePayload = "PAYLOAD", ModeAlphas = "ALPHAS";
-        public const int PayloadMinPlayers = 7;
+        public const int PayloadMinPlayers = 5, ScriptieMinPlayers = 7;
         public const int AlphasMinPlayers = 5, AlphasMaxPlayers = 7;
         /// <summary>Modes du mod More Game Modes (proposes seulement s'il est installe).</summary>
         public static bool IsModdedMode(string m) => m == ModePayload || m == ModeAlphas;
@@ -48,7 +51,7 @@ namespace QualityOfLife
 
         /// <summary>Le Scriptie n'existe qu'a partir de 7 joueurs.</summary>
         public static bool RoleAllowed(string mode, string role, int n) =>
-            RolesFor(mode).Contains(role) && (role != RoleScriptie || n >= PayloadMinPlayers);
+            RolesFor(mode).Contains(role) && (role != RoleScriptie || n >= ScriptieMinPlayers);
         public static string Mode = ModeDefault;
 
         // Comme en vraie partie : le premier proposeur est le siege 0 (en haut a gauche), notre place est tiree au hasard.
@@ -206,6 +209,7 @@ namespace QualityOfLife
         internal static int[] HackerSeats => hackers ?? new int[0];
         internal static int AdminSeat => adminSeat;
         internal static int ScriptieSeat => scriptieSeat;
+        internal static int NukerSeat => nukerSeat;
         internal static int[] BotSeats => Active ? BotSlots().ToArray() : new int[0];
         internal static void BotChat(int slot, string text) => Chat(slot, text);
 
@@ -495,6 +499,8 @@ namespace QualityOfLife
         {
             try
             {
+                string random = FavoriteSkins.SandboxSkin(); // "Random Favorite" coche
+                if (!string.IsNullOrEmpty(random)) return random;
                 var item = AccountControl.Instance != null ? AccountControl.Instance.GetCurrentSkin() : null;
                 if (item != null && !string.IsNullOrEmpty(item.InternalName)) return item.InternalName;
             }
@@ -547,7 +553,7 @@ namespace QualityOfLife
                 adminSeat = localRole == RoleAdmin ? LocalSlot : agentBots.Count > 0 ? agentBots[0] : -1;
                 nukerSeat = localRole == RoleNuker ? LocalSlot : hackerBots.Count > 0 ? hackerBots[0] : -1;
                 var others = hackerBots.Where(s => s != nukerSeat).ToList();
-                if (n >= PayloadMinPlayers) scriptieSeat = localRole == RoleScriptie ? LocalSlot : others.Count > 0 ? others[0] : -1;
+                if (n >= ScriptieMinPlayers) scriptieSeat = localRole == RoleScriptie ? LocalSlot : others.Count > 0 ? others[0] : -1;
                 // PAYLOAD : un agent qui n'est pas l'Admin. Si l'Admin est un bot, on le choisit ici ; un Admin joueur
                 // le choisit lui-meme (par le mod More Game Modes).
                 if (Mode == ModePayload && adminSeat != LocalSlot)
@@ -584,7 +590,7 @@ namespace QualityOfLife
                 Hackers = KnownHackers(LocalSlot).OrderBy(s => s).ToArray(),
                 FirstPlayer = first,
                 MatchType = MatchType.Custom,
-                Map = Map.SubwayNormal,
+                Map = TestMap,
                 Options = new GameOptions
                 {
                     MaxPlayers = n, HammerEnabled = true, SkipTalkingPhaseEnabled = true,
@@ -842,7 +848,7 @@ namespace QualityOfLife
             {
                 if (!mainframe) return RoleHacker;
                 int r = rng.Next(hc);
-                return r == 0 ? RoleNuker : r == 1 && n >= PayloadMinPlayers ? RoleScriptie : RoleHacker;
+                return r == 0 ? RoleNuker : r == 1 && n >= ScriptieMinPlayers ? RoleScriptie : RoleHacker;
             }
             if (!mainframe) return RoleAgent;
             int a = rng.Next(n - hc);
@@ -927,6 +933,7 @@ namespace QualityOfLife
     {
         private static bool Prefix(IPacket msg)
         {
+            if (Passing.Blocks(msg)) return false;
             if (Sandbox.Active)
             {
                 Sandbox.OnSend(msg);
@@ -975,6 +982,7 @@ namespace QualityOfLife
         /// <summary>Roles MAINFRAME de la partie de test (-1 si absent).</summary>
         public static int AdminSlot => Sandbox.AdminSeat;
         public static int ScriptieSlot => Sandbox.ScriptieSeat;
+        public static int NukerSlot => Sandbox.NukerSeat;
         public static int[] Bots => Sandbox.BotSeats;
         public static void BotChat(int slot, string text) => Sandbox.BotChat(slot, text);
     }

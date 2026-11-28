@@ -14,8 +14,6 @@ namespace QualityOfLife
         public static readonly Color TextDark = Hex("#323232");
         public static readonly Color TextGray = Hex("#8A8A8A");
         public static readonly Color TextDim = Hex("#5E5E5E");
-        public static readonly Color PanelBg = Hex("#262626F0");
-        public static readonly Color TabActive = Hex("#4C4C4CD9");
         public static readonly Color TabIdle = Hex("#1A1A1A");
         public static readonly Color InputBg = Hex("#1A1A1AE6");
         public static readonly Color Agent = Hex("#1DA61D");

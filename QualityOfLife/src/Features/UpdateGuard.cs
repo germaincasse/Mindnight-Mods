@@ -17,16 +17,14 @@ namespace QualityOfLife
     {
         /// <summary>
         /// Adresse de publication des mises a jour : un dossier web contenant manifest.json et les fichiers de dist/.
-        /// Vide : les releases GitHub du repo. Meme adresse que Info.DefaultFeed dans le launcher.
+        /// Meme adresse que Info.DefaultFeed dans le launcher.
         /// </summary>
         public const string Feed = "https://plimpmods.pages.dev";
 
         /// <summary>Page de telechargement (meme site).</summary>
         private const string SiteUrl = "https://plimpmods.pages.dev";
 
-        private static string ManifestUrl => string.IsNullOrEmpty(Feed)
-            ? ModInfo.RepoUrl + "/releases/latest/download/manifest.json"
-            : Feed.TrimEnd('/') + "/manifest.json";
+        private const string ManifestUrl = Feed + "/manifest.json";
 
         // Mods publies avec PlimpMods : identifiant du manifeste -> GUID BepInEx
         private static readonly Dictionary<string, string> Guids = new Dictionary<string, string>
@@ -110,7 +108,10 @@ namespace QualityOfLife
         private static bool Older(string installed, string latest) =>
             Version.TryParse(installed, out var a) && Version.TryParse(latest, out var b) && a < b;
 
-        /// <summary>Fenetre bloquante (rien ne passe a travers, pas de fermeture) avec un seul bouton : quitter.</summary>
+        /// <summary>
+        /// Fenetre bloquante (rien ne passe a travers) : ouvrir le site, quitter, ou jouer quand meme apres une
+        /// confirmation (pour ce lancement seulement).
+        /// </summary>
         public static void Show(List<string> outdated)
         {
             if (blocker != null) return;
@@ -128,15 +129,53 @@ namespace QualityOfLife
             vl.childForceExpandHeight = false;
             panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            Line(panel, "UPDATE REQUIRED", 44, Theme.Hacker, 52);
-            Line(panel, "These mods are out of date:\n" + string.Join("\n", outdated.ToArray()), 24, Theme.White, 30 + 28 * outdated.Count);
-            Line(panel, "Close the game and open PlimpMods: it updates the mods (PLAY VANILLA plays without them). "
-                + "Or download the latest version yourself: " + SiteUrl, 22, Theme.TextGray, 84);
-            var site = UIKit.GameButton(panel, "Site", "OPEN WEBSITE", 26, () => Application.OpenURL(SiteUrl));
-            site.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
-            var quit = UIKit.GameButton(panel, "Quit", "QUIT GAME", 26, Application.Quit);
-            quit.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
+            // ecran principal
+            var main = new List<GameObject>
+            {
+                Line(panel, "UPDATE REQUIRED", 44, Theme.Hacker, 52),
+                Line(panel, "These mods are out of date:\n" + string.Join("\n", outdated.ToArray()), 24, Theme.White, 30 + 28 * outdated.Count),
+                Line(panel, "Close the game and open PlimpMods: it updates the mods (PLAY VANILLA plays without them). "
+                    + "Or download the latest version yourself: " + SiteUrl, 22, Theme.TextGray, 84),
+                Button(panel, "Site", "OPEN WEBSITE", () => Application.OpenURL(SiteUrl)),
+                Button(panel, "Quit", "QUIT GAME", Application.Quit),
+            };
+            var anyway = Button(panel, "Anyway", "PLAY ANYWAY", null);
+            main.Add(anyway);
+
+            // confirmation
+            var confirm = new List<GameObject>
+            {
+                Line(panel, "PLAY ANYWAY?", 44, Theme.Hacker, 52),
+                Line(panel, "With out-of-date mods, some features may not work with players who have the latest version "
+                    + "(game modes, lobby rules, coded messages). Restart the game through PlimpMods to update.", 24, Theme.White, 110),
+                Button(panel, "Confirm", "YES, PLAY ANYWAY", Dismiss),
+                Button(panel, "Back", "BACK", null),
+            };
+            foreach (var go in confirm) go.SetActive(false);
+            void ShowConfirm(bool on)
+            {
+                foreach (var go in main) go.SetActive(!on);
+                foreach (var go in confirm) go.SetActive(on);
+            }
+            anyway.GetComponent<Button>().onClick.AddListener(() => ShowConfirm(true));
+            confirm[confirm.Count - 1].GetComponent<Button>().onClick.AddListener(() => ShowConfirm(false));
             blocker.SetAsLastSibling();
+        }
+
+        /// <summary>Le joueur a confirme : plus de blocage pour ce lancement.</summary>
+        private static void Dismiss()
+        {
+            if (blocker == null) return;
+            Plugin.Log.LogWarning("Update check: the player chose to play with out-of-date mods.");
+            UnityEngine.Object.Destroy(blocker.gameObject);
+            blocker = null;
+        }
+
+        private static GameObject Button(RectTransform parent, string name, string text, Action onClick)
+        {
+            var b = UIKit.GameButton(parent, name, text, 26, onClick);
+            b.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
+            return b.gameObject;
         }
 
         /// <summary>Reste devant tout le reste de l'interface du mod.</summary>
@@ -145,10 +184,11 @@ namespace QualityOfLife
             if (blocker != null && blocker.GetSiblingIndex() != blocker.parent.childCount - 1) blocker.SetAsLastSibling();
         }
 
-        private static void Line(RectTransform parent, string s, int size, Color color, float height)
+        private static GameObject Line(RectTransform parent, string s, int size, Color color, float height)
         {
             var t = UIKit.Text(parent, "Text", s, size, color, TextAnchor.MiddleCenter);
             t.gameObject.AddComponent<LayoutElement>().preferredHeight = height;
+            return t.gameObject;
         }
     }
 }

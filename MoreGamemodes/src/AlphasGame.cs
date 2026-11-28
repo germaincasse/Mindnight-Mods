@@ -19,11 +19,13 @@ namespace MoreGamemodes
     /// Les hackers Alpha hackent toujours, les hackers Beta securisent ; un Beta peut hacker une fois 2 noeuds
     /// securises, et devient alors Alpha pour le reste de la partie. Les hackers connaissent l'alignement de leurs
     /// coequipiers, personne d'autre ne voit celui des autres avant la fin.
-    ///   1. Le joueur numero 1 tire les alignements et les envoie a tous dans un message code "[ALPHAS] xxxx"
-    ///      (si son mod reste muet, le joueur suivant qui a le mod prend le relais).
-    ///   2. Chaque autre mod repond par un message code : "bien recu", avec ce qu'il a recu.
-    ///   3. Celui qui a distribue annonce en clair que le mode est pret, ou qui n'a pas repondu.
-    /// Le mod bloque le bouton de mission interdit (croix noire). A la fin, tous les alignements sont reveles.
+    ///   1. Chaque mod tire une paire de cles et publie sa cle publique (SecretChannel).
+    ///   2. Le joueur numero 1 tire les alignements et envoie a chacun le sien, dans un champ que lui seul peut lire
+    ///      (si son mod reste muet, le joueur suivant qui a le mod prend le relais). Il est le seul a tout connaitre.
+    ///   3. Chaque mod envoie ensuite son alignement a ses coequipiers hackers connus, champ par champ (les autres champs
+    ///      ne disent rien) : ce message sert aussi de "bien recu".
+    ///   4. Celui qui a distribue annonce en clair que le mode est pret, ou qui n'a pas repondu.
+    /// Le mod bloque le bouton de mission interdit (croix noire). A la fin, chacun revele son alignement de depart.
     /// </summary>
     internal static class AlphasGame
     {
@@ -34,18 +36,27 @@ namespace MoreGamemodes
         /// <summary>Un hacker Beta peut hacker a partir de ce nombre de noeuds securises (il devient Alpha).</summary>
         public const int BetaMayHackAt = 2;
 
-        public enum Kind : byte { Assign = 1, Ack = 2, Converted = 3 }
-        private static readonly Codec codec = new Codec(Prefix, "REDACTED", (byte)Kind.Converted);
+        /// <summary>Message de fin de partie (cle commune : plus rien a cacher) : alignement de depart, devenu Alpha ou non.</summary>
+        public enum Kind : byte { Reveal = 1 }
+        private static readonly Codec codec = new Codec(Prefix, Secrets.Alphas, (byte)Kind.Reveal);
+
+        /// <summary>Types des messages aux champs chiffres : distribution, puis partage entre coequipiers.</summary>
+        public const byte TypeDeal = 2, TypeShare = 3;
+        public const float KeyWait = 3f;
+        private static readonly SecretChannel channel = new SecretChannel(Prefix, "MINDNIGHT/MoreGamemodes/Alphas/v2");
 
         private static bool active, gameEnded, shownIntro;
         // Partie pour laquelle le mode a ete lance : l'etat garde apres la fin (pour une reconnexion) ne doit pas
         // s'appliquer a la partie suivante, entre le chargement de sa scene et son debut.
         private static PlayManager startedFor;
         private static string gameKey;
-        private static int mask = -1;          // bit par siege : 1 = Alpha au depart. -1 : pas encore recu
+        // Alignements de depart connus de notre mod : le notre, ceux de nos coequipiers, tous a la fin
+        private static readonly Dictionary<int, int> initial = new Dictionary<int, int>();
+        private static int fullMask = -1;      // celui qui distribue : bit par siege, 1 = Alpha au depart
         private static int distributor = -1;   // siege qui a tire les alignements
-        private static int ackedMask = -1;     // alignements deja confirmes par notre mod (pas de double reponse)
-        private static readonly HashSet<int> acked = new HashSet<int>();
+        private static bool sharedOnce;        // notre partage aux coequipiers est parti (pas de double reponse)
+        private static float assignedAt;
+        private static readonly HashSet<int> acked = new HashSet<int>(); // sieges dont le partage est arrive
         private static readonly HashSet<int> declared = new HashSet<int>(); // Beta devenus Alpha (dit par eux, ou nous)
         private static readonly HashSet<int> deduced = new HashSet<int>();  // Beta devenus Alpha (deduit des hacks)
         private static float lastStart = -100f, nextTick, nextDeduce;
@@ -98,16 +109,19 @@ namespace MoreGamemodes
         private static bool On(PlayManager pm) => active && pm != null && pm == startedFor;
 
         /// <summary>Distribution reussie : tout le monde a confirme les alignements recus.</summary>
-        public static bool Ready => IsAlphasGame && mask >= 0 && AllAcked(PlayManager.Instance);
+        public static bool Ready => IsAlphasGame && Assigned(PlayManager.Instance) && AllAcked(PlayManager.Instance);
 
         private static int Me(PlayManager pm) => pm != null && pm.localGuy != null ? pm.localGuy.Slot : -1;
 
-        private static bool InitialAlpha(int slot) => mask >= 0 && slot >= 0 && slot < 16 && ((mask >> slot) & 1) == 1;
+        private static bool InitialAlpha(int slot) => initial.TryGetValue(slot, out int a) && a == Alpha;
 
-        /// <summary>Alignement actuel d'un siege (Alpha / Beta, 0 si pas encore distribue).</summary>
+        /// <summary>Notre alignement est arrive.</summary>
+        private static bool Assigned(PlayManager pm) => initial.ContainsKey(Me(pm));
+
+        /// <summary>Alignement actuel d'un siege (Alpha / Beta), 0 si notre mod ne le connait pas.</summary>
         public static int AlignmentOf(int slot)
         {
-            if (mask < 0 || slot < 0) return 0;
+            if (slot < 0 || !initial.ContainsKey(slot)) return 0;
             return InitialAlpha(slot) || declared.Contains(slot) || deduced.Contains(slot) ? Alpha : Beta;
         }
 
@@ -115,7 +129,7 @@ namespace MoreGamemodes
         public static int KnownAlignment(int slot)
         {
             var pm = PlayManager.Instance;
-            if (!IsAlphasGame || mask < 0 || pm == null) return 0;
+            if (!IsAlphasGame || initial.Count == 0 || pm == null) return 0;
             if (gameEnded || slot == Me(pm)) return AlignmentOf(slot);
             if (pm.IsHacker && pm.GameSession.KnownHackers != null && pm.GameSession.KnownHackers.Contains(slot)) return AlignmentOf(slot);
             return 0;
@@ -183,7 +197,9 @@ namespace MoreGamemodes
             active = true;
             startedFor = pm;
             gameKey = key;
-            mask = distributor = ackedMask = -1;
+            fullMask = distributor = -1;
+            initial.Clear();
+            sharedOnce = false;
             declared.Clear();
             deduced.Clear();
             gameEnded = false;
@@ -193,6 +209,8 @@ namespace MoreGamemodes
         private static void StartExchange(PlayManager pm)
         {
             acked.Clear();
+            sharedOnce = false;
+            channel.Reset();
             lastStart = Time.time;
             if (routine != null) Plugin.Instance.StopCoroutine(routine);
             routine = Plugin.Instance.StartCoroutine(Run(pm));
@@ -207,21 +225,32 @@ namespace MoreGamemodes
             float t0 = Time.time;
             int me = Me(pm);
             if (me < 0) yield break;
-            // deja distribue par quelqu'un d'autre (relance) : on attend son message, et on confirmera
-            if (mask >= 0 && distributor != me) { routine = null; yield break; }
-            if (mask < 0)
+            // 1. chacun publie sa cle (une relance en tire une nouvelle : l'ancienne distribution est renvoyee avec)
+            yield return new WaitForSeconds(Rand(0.1f, 0.4f));
+            if (!Alive(pm)) yield break;
+            yield return ChatOut.Send(channel.KeyMessage());
+            while (!pm.GuysList.All(g => channel.HasKey(g.Slot)) && Time.time < t0 + KeyWait) { if (!Alive(pm)) yield break; yield return null; }
+            float t1 = Time.time;
+
+            // 2. distribution, deja faite par quelqu'un d'autre (relance) : on attend son message
+            if (distributor >= 0 && distributor != me) { routine = null; yield break; }
+            if (fullMask < 0)
             {
                 // Le joueur 1 distribue. S'il n'a pas le mod, le suivant qui l'a prend le relais (3,5 s par rang).
                 int rank = InNumberOrder(pm).Select(g => g.Slot).ToList().IndexOf(me);
-                float myTurn = rank <= 0 ? Rand(0.3f, 0.6f) : 3.5f * rank;
-                while (mask < 0 && Time.time < t0 + myTurn) { if (!Alive(pm)) yield break; yield return null; }
-                if (mask >= 0) { routine = null; yield break; }
-                mask = Draw(pm);
+                float myTurn = rank <= 0 ? Rand(0.1f, 0.3f) : 3.5f * rank;
+                while (distributor < 0 && Time.time < t1 + myTurn) { if (!Alive(pm)) yield break; yield return null; }
+                if (distributor >= 0) { routine = null; yield break; }
+                fullMask = Draw(pm);
                 distributor = me;
                 Plugin.Log.LogInfo($"Alphas: you hand out the alignments (rank {rank}).");
             }
-            yield return ChatOut.Send(codec.Encode((byte)Kind.Assign, (byte)(mask & 0xFF), (byte)((mask >> 8) & 0xFF)));
+            foreach (var g in pm.GuysList) if (g != null) initial[g.Slot] = ((fullMask >> g.Slot) & 1) == 1 ? Alpha : Beta;
+            assignedAt = Time.time;
+            yield return ChatOut.Send(channel.Vector(TypeDeal, me, Seats(pm), r => (byte)(((fullMask >> r) & 1) == 1 ? Alpha : Beta)));
             RefreshUi(pm);
+            // 3. notre propre alignement, pour nos coequipiers
+            yield return Share(pm);
 
             // les autres confirment ; au plus 4 secondes
             float until = Time.time + 4f;
@@ -252,7 +281,7 @@ namespace MoreGamemodes
         /// </summary>
         private static bool AllAcked(PlayManager pm)
         {
-            if (mask < 0 || pm == null) return false;
+            if (distributor < 0 || pm == null) return false;
             var others = pm.GuysList.Where(g => g != null && g.Slot != distributor).ToList();
             if (others.All(g => acked.Contains(g.Slot))) return true;
             int humans = SandboxBridge.AlphasSelected ? 0 : Lobby.HumanCount;
@@ -267,7 +296,7 @@ namespace MoreGamemodes
         public static string ReadyText()
         {
             var pm = PlayManager.Instance;
-            if (pm == null || mask < 0) return Prefix + "Alphas mode is not ready: nobody handed out the alignments. Type " + RetryCommand + " to retry.";
+            if (pm == null || distributor < 0) return Prefix + "Alphas mode is not ready: nobody handed out the alignments. Type " + RetryCommand + " to retry.";
             var missing = InNumberOrder(pm).Where(g => g.Slot != distributor && !acked.Contains(g.Slot)).Select(g => g.Username).ToList();
             if (AllAcked(pm))
                 return Prefix + "Alphas mode is ready: " + CompositionText(pm.GuysList.Count, false) + "."
@@ -297,7 +326,6 @@ namespace MoreGamemodes
             if (!CanRetry || !CountOk(pm) || (On(pm) && AllAcked(pm)) || Time.time - lastStart < 8f) return;
             // ce joueur avait rate l'annonce du lobby : il rejoint la distribution
             if (!On(pm)) Begin(pm, PayloadGame.KeyOf(pm));
-            ackedMask = -1;
             Plugin.Log.LogInfo("Alphas: retrying the distribution.");
             StartExchange(pm);
         }
@@ -313,44 +341,72 @@ namespace MoreGamemodes
                 return;
             }
             var pm = PlayManager.Instance;
-            if (pm == null || !codec.Decode(packet.Message, out byte k, out byte d0, out byte d1)) return;
-            if ((Kind)k == Kind.Assign) heardIn = pm;
-            if (!On(pm)) return;
-            int data = d0 | (d1 << 8);
-            switch ((Kind)k)
+            if (pm == null || packet.Message == null || !packet.Message.StartsWith(Prefix)) return;
+            int me = Me(pm);
+            if (codec.Decode(packet.Message, out byte k, out byte d0, out byte d1))
             {
-                case Kind.Assign:
-                    if (mask >= 0 && distributor != packet.Slot && distributor >= 0) return; // une distribution a deja eu lieu
-                    mask = data;
-                    distributor = packet.Slot;
-                    if (pm != null && packet.Slot != Me(pm) && ackedMask != mask)
-                    {
-                        ackedMask = mask;
-                        Plugin.Instance.StartCoroutine(AckLater(pm, mask));
-                    }
+                // fin de partie : chacun revele son alignement de depart
+                if (k == (byte)Kind.Reveal && On(pm) && (d0 == Alpha || d0 == Beta))
+                {
+                    initial[packet.Slot] = d0;
+                    if (d1 == 1) declared.Add(packet.Slot);
                     RefreshUi(pm);
-                    break;
-                case Kind.Ack:
-                    if (data == mask) acked.Add(packet.Slot);
-                    break;
-                case Kind.Converted:
-                    declared.Add(packet.Slot);
+                }
+                return;
+            }
+            var got = channel.Read(packet.Slot, me, packet.Message);
+            if (got.Type == TypeDeal) heardIn = pm;
+            if (!On(pm) || got.Type == 0) return;
+            if (got.Type == TypeDeal)
+            {
+                if (packet.Slot == me) return;
+                if (distributor >= 0 && distributor != packet.Slot) return; // une distribution a deja eu lieu
+                distributor = packet.Slot;
+                if (!got.HasField || (got.Data != Alpha && got.Data != Beta)) return; // notre cle ne lui est pas parvenue
+                initial[me] = got.Data;
+                assignedAt = Time.time;
+                RefreshUi(pm);
+                if (!sharedOnce) Plugin.Instance.StartCoroutine(ShareLater(pm));
+            }
+            else if (got.Type == TypeShare)
+            {
+                acked.Add(packet.Slot);
+                // un coequipier connu nous donne son alignement
+                if (got.HasField && IsKnownHacker(pm, packet.Slot) && (got.Data == Alpha || got.Data == Beta))
+                {
+                    initial[packet.Slot] = got.Data;
                     RefreshUi(pm);
-                    break;
+                }
             }
         }
 
-        private static IEnumerator AckLater(PlayManager pm, int m)
+        private static IEnumerator ShareLater(PlayManager pm)
         {
+            sharedOnce = true;
             yield return new WaitForSeconds(Rand(0.2f, 0.8f));
-            if (!Alive(pm) || mask != m) yield break;
-            yield return ChatOut.Send(codec.Encode((byte)Kind.Ack, (byte)(m & 0xFF), (byte)((m >> 8) & 0xFF)));
+            if (!Alive(pm)) yield break;
+            yield return Share(pm);
         }
 
-        /// <summary>Message code d'un bot de la partie de test (mod QualityOfLife).</summary>
-        public static string EncodeFor(Kind kind, int data) => codec.Encode((byte)kind, (byte)(data & 0xFF), (byte)((data >> 8) & 0xFF));
+        /// <summary>Notre alignement dans le champ de chaque coequipier hacker connu ; rien dans les autres.</summary>
+        private static IEnumerator Share(PlayManager pm)
+        {
+            sharedOnce = true;
+            int me = Me(pm);
+            byte mine = (byte)(InitialAlpha(me) ? Alpha : Beta);
+            bool hacker = pm.IsHacker;
+            yield return ChatOut.Send(channel.Vector(TypeShare, me, Seats(pm), r => hacker && r != me && IsKnownHacker(pm, r) ? mine : (byte)0));
+        }
 
-        public static int Mask => mask;
+        private static int Seats(PlayManager pm) => pm.GuysList.Count == 0 ? 0 : pm.GuysList.Max(g => g.Slot) + 1;
+
+        /// <summary>Pour les bots de la partie de test : meme canal, chacun avec sa propre paire de cles.</summary>
+        internal static SecretChannel Channel => channel;
+
+        /// <summary>Tous les alignements, si c'est notre mod qui a distribue (-1 sinon).</summary>
+        internal static int FullMask => fullMask;
+
+        internal static string RevealFor(int alignment, bool converted) => codec.Encode((byte)Kind.Reveal, (byte)alignment, (byte)(converted ? 1 : 0));
 
         // ------------------------------------------------------------------ mission : boutons interdits
 
@@ -408,6 +464,10 @@ namespace MoreGamemodes
 
         private static bool IsKnownHacker(PlayManager pm, int slot) =>
             pm != null && pm.GameSession?.KnownHackers != null && pm.GameSession.KnownHackers.Contains(slot);
+
+        /// <summary>Les alignements de tous nos coequipiers connus sont arrives.</summary>
+        private static bool TeammatesKnown(PlayManager pm) =>
+            pm?.GameSession?.KnownHackers == null || pm.GameSession.KnownHackers.All(s => s == Me(pm) || initial.ContainsKey(s));
 
         /// <summary>Texte de la regle des Beta, pour les infobulles et l'intro.</summary>
         public const string BetaRule = "Beta hackers secure. A Beta may hack only when no Alpha teammate is on the node: on a node of 3 or more players, "
@@ -505,7 +565,7 @@ namespace MoreGamemodes
         private static void Deduce(PlayManager pm, ICollection<int> hackers)
         {
             var hist = pm?.GameSession?.MatchHistory;
-            if (hist == null || hackers == null || mask < 0) return;
+            if (hist == null || hackers == null || initial.Count == 0) return;
             deduced.Clear();
             foreach (var node in hist.NodeHistory)
             {
@@ -571,7 +631,8 @@ namespace MoreGamemodes
             foreach (var g in pm.GuysList) if (g != null) UpdateIcon(g, KnownAlignment(g.Slot));
             UpdatePlayerInfo(pm);
             UpdateCompositionLine(pm);
-            if (!shownIntro && mask >= 0 && !gameEnded)
+            // l'intro attend les alignements des coequipiers (au plus 3 s apres le notre)
+            if (!shownIntro && Assigned(pm) && !gameEnded && (!pm.IsHacker || TeammatesKnown(pm) || Time.time > assignedAt + 3f))
             {
                 shownIntro = true;
                 ShowIntro(pm);
@@ -861,12 +922,13 @@ namespace MoreGamemodes
         public static void OnGameEnd(GameEndPacket packet)
         {
             var pm = PlayManager.Instance;
-            if (!On(pm) || mask < 0) return;
+            if (!On(pm)) return;
             gameEnded = true;
             int me = Me(pm);
-            // un Beta devenu Alpha le dit (la partie est finie, plus rien a cacher)
-            if (declared.Contains(me) && !InitialAlpha(me))
-                Plugin.Instance.StartCoroutine(ChatOut.Send(codec.Encode((byte)Kind.Converted, (byte)me, 0)));
+            // chacun revele son alignement de depart, et s'il est devenu Alpha (la partie est finie, plus rien a cacher)
+            if (Assigned(pm))
+                Plugin.Instance.StartCoroutine(ChatOut.Send(RevealFor(InitialAlpha(me) ? Alpha : Beta, declared.Contains(me) && !InitialAlpha(me))));
+            if (SandboxBridge.AlphasSelected) Plugin.Instance.StartCoroutine(SandboxBridge.RevealAlphasBots(pm));
             Deduce(pm, packet?.Hackers ?? new int[0]);
             RefreshUi(pm);
             Plugin.Instance.StartCoroutine(LateRefresh(pm));
