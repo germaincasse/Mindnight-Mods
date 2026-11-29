@@ -458,15 +458,13 @@ namespace MindnightModsLauncher
             {
                 g.Clear(Pixel.Bg);
                 Image img = null;
-                if (gameDir != null)
+                // le fond du site (plimpmods.pages.dev), le meme pour tous : copie locale, rafraichie a chaque lancement
+                if (File.Exists(CachedBackground))
                 {
-                    foreach (var name in new[] { "mindnight_wallpaper_4k_sunset.png", "AlbumArtwork.jpg" })
-                    {
-                        string p = Path.Combine(gameDir, "ost", name);
-                        if (!File.Exists(p)) continue;
-                        try { img = Pixel.LoadImage(p); break; } catch { }
-                    }
+                    try { img = Pixel.LoadImage(CachedBackground); }
+                    catch { try { File.Delete(CachedBackground); } catch { } } // fichier abime : le telechargement le refait
                 }
+                FetchBackground();
                 if (img != null)
                 {
                     // Recadrage "cover" : remplit la fenetre en gardant les proportions.
@@ -481,6 +479,25 @@ namespace MindnightModsLauncher
                 using (var vg = new LinearGradientBrush(new Rectangle(0, ch / 2, cw, ch / 2 + 1), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 0), LinearGradientMode.Vertical))
                     g.FillRectangle(vg, 0, ch / 2 + 1, cw, ch / 2);
             }
+        }
+
+        private static string CachedBackground => Path.Combine(Info.DataDir, "background.jpg");
+        private bool fetchingBackground;
+
+        /// <summary>Telecharge le fond du site (une fois par lancement), puis redessine.</summary>
+        private void FetchBackground()
+        {
+            if (fetchingBackground) return;
+            fetchingBackground = true;
+            Task.Run(() =>
+            {
+                try
+                {
+                    Updater.Download(Info.FeedUrl("background.jpg"), CachedBackground, null, "", null);
+                    BeginInvoke(new Action(() => { background?.Dispose(); background = null; Invalidate(); }));
+                }
+                catch { try { File.Delete(CachedBackground + ".download"); } catch { } }
+            });
         }
 
         protected override void OnPaint(PaintEventArgs e)

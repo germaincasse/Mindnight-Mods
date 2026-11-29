@@ -32,10 +32,10 @@ The launcher is built from the source code in this repository (`Launcher/`), not
 
 - looks for MINDNIGHT in your Steam libraries (or the folder you pick);
 - downloads the official [BepInEx 5.4.23.6](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6) archive from the BepInEx GitHub releases and unzips it into the MINDNIGHT folder (only there);
-- downloads the mod DLLs and its own updates from plimpmods.pages.dev, and checks every file against the SHA-256 listed in the release's `manifest.json` before using it;
+- downloads the mod DLLs and its own updates from plimpmods.pages.dev, and checks every file against the SHA-256 listed in the release's `manifest.json` before using it (plus the site's background image, shown behind the launcher);
 - starts the game through Steam.
 
-It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%APPDATA%` (`MindnightModsLauncher`, with its settings). You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
+It does not run in the background, does not need admin rights, and does not touch anything outside the MINDNIGHT folder and its own folder in `%APPDATA%` (`MindnightModsLauncher`, with its settings and the background image). You can check a downloaded file with `Get-FileHash <file>` in PowerShell and compare it with `manifest.json`, or build everything yourself (see "For developers").
 
 ### macOS and Linux
 
@@ -65,18 +65,18 @@ Click the **QoL** icon in the main menu, or press **Escape** in game, to open th
 - **Pause menu**: Escape opens the mod settings, with the game's sound sliders, Resume and Leave game.
 - **Login fix**: waits for Steam to validate the login ticket before sending it, and retries more. It also tells you when Steam itself is offline (a common cause of being stuck on "Authorizing...").
 - **Offline test game**: from the small button of the PLAY menu, a fake local game with 5 to 10 bots in the game mode of your choice (DEFAULT, BLIND HACKER, MAINFRAME, plus PAYLOAD and ALPHAS when More Game Modes is installed) that plays every phase (talk, proposals, votes, missions), to try everything without the server. Pick your role (agent, hacker, Admin, Nuker, Scriptie, Payload... depending on the mode) or leave it random. The bots talk too, and blame their team when they lose.
-- **Tournament rules**: the host of a custom lobby can ban Quality Of Life features and the mods that are not part of PlimpMods with the **QoL Rules** button (under the lobby code). The other players of the lobby see the rules (read only), and the host can export them to a file and import them, to give the same rules to every tournament host. When the game starts, the players who have the mod get those features turned off and locked (crossed out in the settings) until the end of the game. Country flags can't be banned: they only show names that are already visible.
+- **Tournament rules**: the host of a custom lobby can ban Quality Of Life features and the mods that are not part of PlimpMods with the **QoL Rules** button (Mod Options column, left of the game options). The other players of the lobby see the rules (read only), and the host can export them to a file and import them, to give the same rules to every tournament host. When the game starts, the players who have the mod get those features turned off and locked (crossed out in the settings) until the end of the game. Country flags can't be banned: they only show names that are already visible.
 
 ## More Game Modes
 
 New game modes for custom lobbies. The game server doesn't know them: it plays a normal game, and the mods hand out the rest themselves through short coded messages in the chat. The mods read those messages but never show them; only players without the mod see them. **Every player in the lobby needs the More Game Modes mod** (ticked by default in the launcher). The host picks the mode in the custom lobby's **GAME MODE** list; a mode is greyed out when the number of players doesn't fit.
 
-### Payload (7 or 8 players)
+### Payload (5 to 8 players)
 
-**MAINFRAME with one more role, the Payload.** The Payload is an agent who knows two names: one is the Admin, the other is the Scriptie, but not which is which.
+**MAINFRAME with one more role, the Payload.** The Payload is an agent who knows two names: one is the Admin, the other is the Scriptie (the Nuker below 7 players), but not which is which.
 
 - The host picks **Payload** in GAME MODE (the server sees a normal MAINFRAME game; the host's mod tells the other mods with a coded message in the lobby chat, which players with the mod don't see).
-- When the game starts, every mod posts a short coded `[PAYLOAD] ...` message. The Admin's mod picks a regular agent as the Payload; the Payload then sees their role at the top left, and the two players as "Admin or Scriptie".
+- When the game starts, every mod posts a short coded `[PAYLOAD] ...` message, encrypted for each player: only the Payload's mod can read who the two are. The Admin's mod picks a regular agent as the Payload; the Payload then sees their role at the top left, and the two players as "Admin or Scriptie" (or "Admin or Nuker").
 - Player 1 confirms in the chat that the Payload mode is ready. If something went wrong, anyone can type `!payload` (or `/payload`) to hand the role out again. Once it worked, the command does nothing, so nobody can disrupt the game.
 - At the end of the game, every mod shows who the Payload was.
 
@@ -111,7 +111,7 @@ Build: `dotnet build QualityOfLife -c Release` and `dotnet build MoreGamemodes -
 - [BepInEx](https://github.com/BepInEx/BepInEx) and [HarmonyX](https://github.com/BepInEx/HarmonyX).
 - The launcher uses the **Munro** font by Ten by Twenty (Ed Merritt), under the SIL Open Font License 1.1 (see `Launcher/Resources/MUNRO-OFL.txt`).
 - Country flag images from [Flagpedia / flagcdn](https://flagpedia.net) (national flags are in the public domain).
-- The launcher background is read from your own MINDNIGHT install, nothing from the game is redistributed here.
+- The launcher and site background is MINDNIGHT's official wallpaper, served by plimpmods.pages.dev (it is not in this repository).
 
 ## License
 
