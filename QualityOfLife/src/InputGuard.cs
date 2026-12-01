@@ -27,12 +27,13 @@ namespace QualityOfLife
 
         private static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
 
-        private static bool AnyWindowOpen => SettingsPanel.IsOpen || NotesPopup.IsOpen || SandboxDialog.IsOpen || FavoritesPopup.IsOpen || TournamentPanel.IsOpen;
+        private static bool AnyWindowOpen => SettingsPanel.IsOpen || NotesPopup.IsOpen || SandboxDialog.IsOpen || FavoritesPopup.IsOpen || TournamentPanel.IsOpen || MiniGame.IsOpen;
 
         /// <summary>Vrai si l'Update d'un script du jeu doit etre saute cette frame.</summary>
         public static bool BlockGame()
         {
             if (Typing) return true;
+            if (MiniGame.IsOpen) return true; // le clavier sert au mini-jeu
             if (EscapePressed && (AnyWindowOpen || escConsumedFrame == Time.frameCount)) return true;
             return false;
         }
@@ -44,7 +45,12 @@ namespace QualityOfLife
         {
             if (!EscapePressed || escConsumedFrame == Time.frameCount || Typing) return;
             if (UpdateGuard.Blocked) return; // mods en retard : rien d'autre ne s'ouvre
-            if (TournamentPanel.IsOpen)
+            if (MiniGame.IsOpen)
+            {
+                ConsumeEscape();
+                MiniGame.Close();
+            }
+            else if (TournamentPanel.IsOpen)
             {
                 ConsumeEscape();
                 TournamentPanel.Close();

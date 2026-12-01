@@ -173,34 +173,6 @@ namespace QualityOfLife
             ['k'] = new Color32(24, 24, 24, 255),
         };
 
-        /// <summary>Piece de puzzle (16 x 16) : le joueur a des mods (liste du lobby custom).</summary>
-        private static readonly string[] PuzzleRows =
-        {
-            "................",
-            ".....kkkk.......",
-            "....kggggk......",
-            "....kgwggk......",
-            ".kkkkggggkkk....",
-            ".kgwgggggggk....",
-            ".kgggggggggk....",
-            ".kgggggggggkkk..",
-            ".kgggggggggggk..",
-            ".kgggggggggggk..",
-            ".kgggggggggkkk..",
-            ".kgggggggggk....",
-            ".kgggggggggk....",
-            ".kgggggggggk....",
-            ".kkkkkkkkkkk....",
-            "................",
-        };
-
-        public static Sprite PuzzleIcon() => Build("icon_puzzle", PuzzleRows, new Dictionary<char, Color32>
-        {
-            ['k'] = new Color32(24, 24, 24, 255),
-            ['g'] = new Color32(109, 196, 255, 255),
-            ['w'] = new Color32(214, 240, 255, 255),
-        });
-
         /// <summary>Taille de l'icone en texels (34 x 18) : l'afficher a un multiple entier pour garder des pixels nets.</summary>
         public static readonly Vector2 QolIconSize = new Vector2(34f, 18f);
 

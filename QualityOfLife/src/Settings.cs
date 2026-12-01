@@ -115,6 +115,7 @@ namespace QualityOfLife
         public static int NotesFontSize => UnityEngine.Mathf.RoundToInt(20f * ChatTextSize.Value / 100f);
         public static BoolOption ChatResize;
         public static ConfigEntry<bool> AuthFix;
+        public static ConfigEntry<bool> PerfStats;
         public static ConfigEntry<bool> ModPauseMenu;
         public static ConfigEntry<KeyCode> ScreenshotKey;
 
@@ -146,6 +147,7 @@ namespace QualityOfLife
             // skins favoris : toujours actifs, sans option
             global::QualityOfLife.FavoriteSkins.Bind(cfg);
             RedeemCodes.Bind(cfg);
+            PerfStats = Add(cfg, CatMisc, "Debug", "PerfStats", false, "Performance stats", "FPS, frame, CPU and GPU times and memory, bottom right.", null);
             AuthFix = Add(cfg, CatMisc, "Network", "LoginFix", true, "Login fix", "Waits for Steam to validate your login ticket before sending it, and retries more. Helps when stuck on Authorizing.", null);
 
             // Pas dans le panneau, seulement dans le fichier de config.

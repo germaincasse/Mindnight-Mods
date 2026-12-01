@@ -59,6 +59,10 @@ namespace MoreGamemodes
         private static readonly HashSet<int> acked = new HashSet<int>(); // sieges dont le partage est arrive
         private static readonly HashSet<int> declared = new HashSet<int>(); // Beta devenus Alpha (dit par eux, ou nous)
         private static readonly HashSet<int> deduced = new HashSet<int>();  // Beta devenus Alpha (deduit des hacks)
+        private static readonly Dictionary<int, int> turnedAt = new Dictionary<int, int>(); // noeud ou un Beta est devenu Alpha
+
+        /// <summary>Marque du 4e octet de la revelation : le 3e est le noeud du passage Alpha (les versions 3.0 y mettent du hasard).</summary>
+        private const byte NodeMark = 0xA7;
         private static float lastStart = -100f, nextTick, nextDeduce;
         private static Coroutine routine;
         private static readonly System.Random rng = new System.Random();
@@ -202,6 +206,7 @@ namespace MoreGamemodes
             sharedOnce = false;
             declared.Clear();
             deduced.Clear();
+            turnedAt.Clear();
             gameEnded = false;
             shownIntro = false;
         }
@@ -343,13 +348,14 @@ namespace MoreGamemodes
             var pm = PlayManager.Instance;
             if (pm == null || packet.Message == null || !packet.Message.StartsWith(Prefix)) return;
             int me = Me(pm);
-            if (codec.Decode(packet.Message, out byte k, out byte d0, out byte d1))
+            if (codec.Decode(packet.Message, out byte k, out byte d0, out byte d1, out byte d2, out byte d3))
             {
-                // fin de partie : chacun revele son alignement de depart
+                // fin de partie : chacun revele son alignement de depart (et le noeud ou il est devenu Alpha)
                 if (k == (byte)Kind.Reveal && On(pm) && (d0 == Alpha || d0 == Beta))
                 {
                     initial[packet.Slot] = d0;
                     if (d1 == 1) declared.Add(packet.Slot);
+                    if (d1 == 1 && d3 == NodeMark && d2 >= 1 && d2 <= 5) turnedAt[packet.Slot] = d2;
                     RefreshUi(pm);
                 }
                 return;
@@ -406,7 +412,8 @@ namespace MoreGamemodes
         /// <summary>Tous les alignements, si c'est notre mod qui a distribue (-1 sinon).</summary>
         internal static int FullMask => fullMask;
 
-        internal static string RevealFor(int alignment, bool converted) => codec.Encode((byte)Kind.Reveal, (byte)alignment, (byte)(converted ? 1 : 0));
+        internal static string RevealFor(int alignment, bool converted, int node = 0) =>
+            codec.Encode((byte)Kind.Reveal, (byte)alignment, (byte)(converted ? 1 : 0), (byte)node, NodeMark);
 
         // ------------------------------------------------------------------ mission : boutons interdits
 
@@ -541,6 +548,7 @@ namespace MoreGamemodes
         {
             if (!IsAlphasGame) return;
             declared.Add(slot);
+            if (!turnedAt.ContainsKey(slot)) turnedAt[slot] = PlayManager.Instance != null ? PlayManager.Instance.currentMission : 1;
             RefreshUi(PlayManager.Instance);
         }
 
@@ -552,6 +560,7 @@ namespace MoreGamemodes
             int me = Me(pm);
             if (AlignmentOf(me) != Beta) return;
             declared.Add(me);
+            if (!turnedAt.ContainsKey(me)) turnedAt[me] = pm.currentMission; // noeud en cours
             RefreshUi(pm);
         }
 
@@ -577,11 +586,12 @@ namespace MoreGamemodes
                 var betas = hs.Except(alphas).ToList();
                 int extra = node.NumHacks - alphas.Count;
                 if (extra <= 0 || betas.Count == 0) continue;
-                if (extra >= betas.Count) foreach (int s in betas) deduced.Add(s);
-                else
+                var turned = extra >= betas.Count ? betas : betas.Where(declared.Contains).ToList();
+                if (extra < betas.Count && turned.Count != extra) continue;
+                foreach (int s in turned)
                 {
-                    var told = betas.Where(declared.Contains).ToList();
-                    if (told.Count == extra) foreach (int s in told) deduced.Add(s);
+                    deduced.Add(s);
+                    if (!turnedAt.ContainsKey(s)) turnedAt[s] = node.NodeNumber; // premier hack en Beta
                 }
             }
         }
@@ -675,6 +685,7 @@ namespace MoreGamemodes
             var tip = img.GetComponent<TooltipTrigger>();
             if (tip != null) tip.tooltipString = IconTip(g, align == Alpha);
             float outward = PlaceBesideBody(g, img.rectTransform);
+            UpdateTurnLabel(g, img, align == Alpha && !InitialAlpha(g.Slot));
 
             // Beta devenu Alpha : un beta barre, plus petit, juste apres l'alpha (en s'eloignant du personnage)
             bool turned = align == Alpha && !InitialAlpha(g.Slot);
@@ -705,6 +716,41 @@ namespace MoreGamemodes
         }
 
         private const float FormerSize = 40f;
+
+        /// <summary>
+        /// Fin de partie, Beta devenu Alpha : "n3" en blanc au-dessus de la lettre, le noeud ou il a hacke. Taille fixe,
+        /// celle des pseudos (elle ne suit pas la taille du texte du chat).
+        /// </summary>
+        private static void UpdateTurnLabel(Guy g, Image img, bool turned)
+        {
+            var label = img.transform.Find("MgTurnNode")?.GetComponent<TMPro.TextMeshProUGUI>();
+            bool show = turned && gameEnded && turnedAt.ContainsKey(g.Slot);
+            if (!show)
+            {
+                if (label != null && label.gameObject.activeSelf) label.gameObject.SetActive(false);
+                return;
+            }
+            if (label == null)
+            {
+                var go = new GameObject("MgTurnNode", typeof(RectTransform));
+                go.transform.SetParent(img.transform, false);
+                label = go.AddComponent<TMPro.TextMeshProUGUI>();
+                if (g.txtUsername != null) label.font = g.txtUsername.font;
+                label.fontSize = g.txtUsername != null ? g.txtUsername.fontSize : 27f;
+                label.enableAutoSizing = false;
+                label.color = Color.white;
+                label.alignment = TMPro.TextAlignmentOptions.Bottom;
+                label.enableWordWrapping = false;
+                label.raycastTarget = false;
+                var rt = label.rectTransform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+                rt.pivot = new Vector2(0.5f, 0f);
+                rt.anchoredPosition = new Vector2(0f, 2f);
+                rt.sizeDelta = new Vector2(80f, 34f);
+            }
+            label.text = "n" + turnedAt[g.Slot];
+            if (!label.gameObject.activeSelf) label.gameObject.SetActive(true);
+        }
 
         /// <summary>Infobulle de la lettre grecque : son alignement et ce qu'il impose.</summary>
         private static string IconTip(Guy g, bool alpha)
@@ -927,7 +973,8 @@ namespace MoreGamemodes
             int me = Me(pm);
             // chacun revele son alignement de depart, et s'il est devenu Alpha (la partie est finie, plus rien a cacher)
             if (Assigned(pm))
-                Plugin.Instance.StartCoroutine(ChatOut.Send(RevealFor(InitialAlpha(me) ? Alpha : Beta, declared.Contains(me) && !InitialAlpha(me))));
+                Plugin.Instance.StartCoroutine(ChatOut.Send(RevealFor(InitialAlpha(me) ? Alpha : Beta, declared.Contains(me) && !InitialAlpha(me),
+                    turnedAt.TryGetValue(me, out int at) ? at : 0)));
             if (SandboxBridge.AlphasSelected) Plugin.Instance.StartCoroutine(SandboxBridge.RevealAlphasBots(pm));
             Deduce(pm, packet?.Hackers ?? new int[0]);
             RefreshUi(pm);

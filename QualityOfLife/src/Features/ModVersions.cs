@@ -12,7 +12,7 @@ namespace QualityOfLife
         private static string Line()
         {
             string s = "QoL " + ModInfo.Version;
-            if (Chainloader.PluginInfos.TryGetValue(ModBadges.MoreGamemodesGuid, out var mg) && mg?.Metadata != null)
+            if (Chainloader.PluginInfos.TryGetValue("plimpton.mindnight.moregamemodes", out var mg) && mg?.Metadata != null)
                 s += " | MG " + mg.Metadata.Version;
             return s;
         }

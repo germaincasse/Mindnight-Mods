@@ -16,7 +16,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "Quality Of Life"; // nom affiche (fichiers et dossiers : QualityOfLife)
         public const string Author = "Plimpton";
-        public const string Version = "8.0";
+        public const string Version = "8.1";
     }
 
     [BepInPlugin(ModInfo.Guid, "QualityOfLife", ModInfo.Version)]
@@ -149,6 +149,7 @@ namespace QualityOfLife
 
         private void Update()
         {
+            PerfStats.FrameStart();
             if (!loggedUpdate)
             {
                 loggedUpdate = true;
@@ -230,11 +231,6 @@ namespace QualityOfLife
                     else if (cmd.StartsWith("click ")) Features.Safe("cmd click", () => ClickButton(cmd.Substring(6)));
                     else if (cmd.StartsWith("dumpname ")) Features.Safe("cmd dumpname", () => VoteHistoryDump.DumpTransform(Resources.FindObjectsOfTypeAll<Transform>().FirstOrDefault(t => t.gameObject.scene.IsValid() && t.name.ToLowerInvariant() == cmd.Substring(9))));
                     else if (cmd == "dumpbg") Features.Safe("cmd dumpbg", DumpBackgroundScene);
-                    else if (cmd.StartsWith("badgetest ")) Features.Safe("cmd badgetest", () => ModBadges.OnLobbyMessage(new Mindnight.Packets.Serverbound.LobbyMessagePacket
-                    {
-                        Message = cmd.StartsWith("badgetest mg ") ? "[PlimpMods] More Game Modes 2.3" : ModBadges.Message(),
-                        Sender = new Mindnight.Packets.Clientbound.LobbyPlayer { Nickname = cmd.Substring(cmd.LastIndexOf(' ') + 1) },
-                    }));
                     else if (cmd == "lobbyprivate") Features.Safe("cmd lobbyprivate", () =>
                         Traverse.Create(UnityEngine.Object.FindObjectOfType<Mindnight.UI.Screens.CustomGameScreen>()).Field("drpVisibility").GetValue<UnityEngine.UI.Dropdown>().value = 0);
                     else if (cmd.StartsWith("testmap ")) Features.Safe("cmd testmap", () => Sandbox.TestMap = (Map)int.Parse(cmd.Substring(8)));

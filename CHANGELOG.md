@@ -1,12 +1,9 @@
-**PlimpMods update: Quality Of Life 8.0 + More Game Modes 3.0**
+**PlimpMods update: Quality Of Life 8.1 + More Game Modes 3.1**
 Everyone in a lobby needs this version. Open PlimpMods to update.
 
-- **Favorite skins:** star your skins, then wear or remove them from the favorites panel. New **Random Favorite** box: a random favorite each game.
-- **Payload from 5 players:** below 7, the Payload sees the Admin and the Nuker.
-- **Encrypted roles:** in Payload and Alphas, only the players concerned can read the secret info.
-- **New map, God Francisc:** pick it in the map selection.
-- **Lobby:** a puzzle icon shows who has the mods (hover it to see which).
-- **Vote history:** a Collapse / Expand all button.
-- **End of game:** the button back to the menu shows up right away.
-- **Main menu:** competitive server banner, and a button that tries every known redeem code.
-- Notes follow the chat text size, your mod versions show in a corner during games, and you get a warning if you start the game with out-of-date mods.
+- **End of game:** with node pips on, each finished node shows the full names of its team and who proposed it (handy for ranked screenshots).
+- **Alphas:** at the end of the game, you can see on which node a Beta hacker became Alpha.
+- **Nuke sound fixed:** after a nuke on node 5, the nuke sound no longer keeps looping in the main menu.
+- **Hidden mini-game:** press F8.
+- **Performance stats:** new option, off by default (FPS, frame and CPU times, memory).
+- The mods message in custom lobbies and the mod icon next to players are gone.

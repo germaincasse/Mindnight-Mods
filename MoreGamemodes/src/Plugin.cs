@@ -16,7 +16,7 @@ namespace MoreGamemodes
         public const string Guid = "plimpton.mindnight.moregamemodes";
         public const string Name = "More Game Modes";
         public const string Author = "Plimpton";
-        public const string Version = "3.0";
+        public const string Version = "3.1";
     }
 
     /// <summary>

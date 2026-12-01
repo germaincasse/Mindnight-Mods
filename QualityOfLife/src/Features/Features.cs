@@ -29,6 +29,7 @@ namespace QualityOfLife
         {
             Safe("export", ExportFeature.OnGameEnd);
             Safe("hammer end", Hammer.OnGameEnd);
+            Safe("node pips end", NodePips.Refresh); // noms complets et chefs d'equipe
         }
 
         public static void OnGameExit()
@@ -74,6 +75,9 @@ namespace QualityOfLife
             Safe("game mode tick", GameModeBadge.Tick, once: true);
             Safe("vote history tick", VoteHistoryView.Tick, once: true);
             Safe("esc", InputGuard.HandleEscape, once: true);
+            Safe("mini-game", MiniGame.Tick, once: true);
+            Safe("sound fix", SoundFix.Tick, once: true);
+            Safe("perf stats", PerfStats.Tick, once: true);
             Safe("pause menu", PauseMenu.Tick, once: true);
             Safe("popup tick", NotesPopup.Tick, once: true);
             Safe("hammer tick", Hammer.Tick, once: true);

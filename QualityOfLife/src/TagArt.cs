@@ -22,13 +22,26 @@ namespace QualityOfLife
 
         public static Sprite Notes() => Get("notes", NotesPixels);
 
-        /// <summary>Icone de camp du jeu (logo au-dessus des joueurs en fin de partie), null hors partie.</summary>
+        private static Sprite ntfLogo, hackerLogo;
+
+        /// <summary>
+        /// Icone de camp du jeu (logo au-dessus des joueurs en fin de partie) : celle des joueurs en partie, sinon les
+        /// sprites "ntf_logo" / "hacker_logo" du jeu, charges aussi au menu. Null si introuvable.
+        /// </summary>
         private static Sprite GameIcon(int tag)
         {
             if (tag != Tags.Agent && tag != Tags.Hacker) return null;
             var g = Game.PM != null ? Game.PM.GuysList.Find(x => x != null) : null;
-            if (g == null) return null;
-            var s = tag == Tags.Agent ? g.ntfSprite : g.hackerSprite;
+            var s = g == null ? null : tag == Tags.Agent ? g.ntfSprite : g.hackerSprite;
+            if (s != null) return s;
+            if (ntfLogo == null || hackerLogo == null)
+                foreach (var sp in Resources.FindObjectsOfTypeAll<Sprite>())
+                {
+                    if (sp == null) continue;
+                    if (ntfLogo == null && sp.name == "ntf_logo") ntfLogo = sp;
+                    else if (hackerLogo == null && sp.name == "hacker_logo") hackerLogo = sp;
+                }
+            s = tag == Tags.Agent ? ntfLogo : hackerLogo;
             return s != null ? s : null;
         }
 
