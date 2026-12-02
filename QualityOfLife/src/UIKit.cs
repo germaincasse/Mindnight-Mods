@@ -247,6 +247,7 @@ namespace QualityOfLife
         public RectTransform Target;
         public Action OnBegin;
         public Action OnEnd;
+        public Action OnMove; // apres chaque deplacement (pour garder la fenetre a l'ecran)
         public static bool Dragging;
 
         public void OnBeginDrag(PointerEventData e)
@@ -262,6 +263,7 @@ namespace QualityOfLife
             var canvas = Target.GetComponentInParent<Canvas>();
             float scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
             Target.anchoredPosition += e.delta / scale;
+            OnMove?.Invoke();
         }
 
         public void OnEndDrag(PointerEventData e)

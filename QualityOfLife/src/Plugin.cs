@@ -16,7 +16,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "Quality Of Life"; // nom affiche (fichiers et dossiers : QualityOfLife)
         public const string Author = "Plimpton";
-        public const string Version = "8.1";
+        public const string Version = "8.2";
     }
 
     [BepInPlugin(ModInfo.Guid, "QualityOfLife", ModInfo.Version)]
@@ -178,7 +178,8 @@ namespace QualityOfLife
                     else if (cmd == "mods") Features.Safe("cmd mods", ModsPanel.Open);
                     else if (cmd == "export") Features.Safe("cmd export", ExportFeature.Export);
                     else if (cmd == "dumppalette") Features.Safe("cmd dumppalette", () => File.WriteAllText(Path.Combine(DataDir, "skins_color_palette.csv"), Resources.Load<TextAsset>("sprites/skins/skins_color_palette")?.text ?? "not found"));
-                    else if (cmd == "nuke") Features.Safe("cmd nuke", () => Sandbox.ForceNuke = true);
+                    else if (cmd == "hunt") Features.Safe("cmd hunt", MiniGame.ToggleWindow);
+                    else if (cmd == "nuke")Features.Safe("cmd nuke", () => Sandbox.ForceNuke = true);
                     else if (cmd == "dumpvh") Features.Safe("cmd dumpvh", VoteHistoryDump.Dump);
                     else if (cmd == "dumptile") Features.Safe("cmd dumptile", () => VoteHistoryDump.DumpTransform(Mindnight.Matchmaking.Instance?.gameModeSelector?.transform.Find("QolOfflineTest")));
                     else if (cmd == "dumpplay") Features.Safe("cmd dumpplay", () => VoteHistoryDump.DumpTransform(Mindnight.Matchmaking.Instance?.gameModeSelector?.transform));

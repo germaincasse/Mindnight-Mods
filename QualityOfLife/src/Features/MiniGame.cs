@@ -13,12 +13,18 @@ namespace QualityOfLife
     /// securiser pour se cacher : un noeud vert n'apprend rien, un noeud a 1 hack peut contenir 2 hackers. Il faut trouver
     /// les hackers ; chaque enigme a une seule solution (voir HuntPuzzle). Six niveaux, de EASY (5 joueurs, 2 hackers) a
     /// NIGHTMARE (10 joueurs, 6 hackers). Deux bonnes reponses font monter d'un niveau, une erreur fait descendre.
-    /// Clic gauche : hacker, clic droit : agent (un second clic retire la marque).
+    /// Clic gauche : hacker, clic droit (ou Ctrl+clic sur Mac) : agent (un second clic retire la marque).
+    /// Le niveau, la serie et l'enigme en cours sont sauvegardes (PlayerPrefs) d'une session et d'une mise a jour a l'autre.
     /// La fenetre se deplace par son bandeau ; tant qu'elle est ouverte, les touches ne vont plus au jeu. Echap la ferme.
     /// </summary>
     internal static class MiniGame
     {
         private static readonly KeyCode Toggle = (KeyCode)289; // secret
+        // second raccourci, Option+H (Alt+H) : sur Mac, F8 est la touche lecture/pause et le jeu ne la recoit qu'avec fn
+        private static readonly KeyCode Toggle2 = (KeyCode)104, Alt1 = (KeyCode)308, Alt2 = (KeyCode)307;
+        private static bool TogglePressed => Input.GetKeyDown(Toggle)
+            || (Input.GetKeyDown(Toggle2) && (Input.GetKey(Alt1) || Input.GetKey(Alt2)));
+        private static bool IsMac => Application.platform == RuntimePlatform.OSXPlayer;
         private const string BestPref = "qol_hh";
         private static int Best
         {
@@ -73,21 +79,24 @@ namespace QualityOfLife
         private static int loadFrame;
         private static readonly System.Random rng = new System.Random();
         private static EventSystem navOff; // ses fleches ne deplacent plus la selection des menus pendant le jeu
+        private static bool restored;
 
         public static bool IsOpen => panel != null && panel.gameObject.activeSelf;
 
         public static void Tick()
         {
-            if (Input.GetKeyDown(Toggle) && !InputGuard.Typing)
-            {
-                if (IsOpen) Close();
-                else Open();
-            }
+            if (TogglePressed && !InputGuard.Typing) ToggleWindow();
             if (loading && IsOpen && Time.frameCount > loadFrame + 1)
             {
                 loading = false;
                 NewPuzzle();
             }
+        }
+
+        public static void ToggleWindow()
+        {
+            if (IsOpen) Close();
+            else Open();
         }
 
         public static void Close()
@@ -100,10 +109,12 @@ namespace QualityOfLife
         private static void Open()
         {
             Build();
+            if (!restored) { restored = true; Features.Safe("hacker hunt load", Load); }
             if (nodes.Count == 0) RequestPuzzle();
             else Draw();
             panel.gameObject.SetActive(true);
             panel.SetAsLastSibling();
+            KeepOnScreen();
             var es = EventSystem.current;
             if (es != null)
             {
@@ -128,8 +139,84 @@ namespace QualityOfLife
             }
             hackers = puzzle.Hackers;
             nodes = puzzle.Nodes;
+            Save();
             Draw();
         }
+
+        // ------------------------------------------------------------------ sauvegarde
+
+        // Dans les PlayerPrefs du jeu (registre de Windows, comme le record) : rien ne s'y perd d'une session ou d'une mise
+        // a jour a l'autre, ni meme si les mods sont desinstalles. Niveau, progression, serie, et l'enigme en cours.
+        private const string StatePref = "qol_hh_state";
+
+        private static void Save()
+        {
+            if (loading) return; // pas d'enigme a garder : la suivante se genere
+            Features.Safe("hacker hunt save", () =>
+            {
+                var o = new Dictionary<string, object>
+                {
+                    ["v"] = 1L,
+                    ["level"] = (long)level,
+                    ["points"] = (long)points,
+                    ["streak"] = (long)streak,
+                    ["puzzleLevel"] = (long)puzzleLevel,
+                    ["answered"] = answered,
+                    ["win"] = lastWin,
+                    ["hackers"] = hackers.Select(h => (object)(long)h).ToList(),
+                    ["nodes"] = nodes.Select(nd => (object)new Dictionary<string, object>
+                    {
+                        ["team"] = nd.Team.Select(p => (object)(long)p).ToList(),
+                        ["hacks"] = (long)nd.Hacks,
+                    }).ToList(),
+                    ["marks"] = marks.Select(kv => (object)new List<object> { (long)kv.Key, (long)kv.Value }).ToList(),
+                };
+                PlayerPrefs.SetString(StatePref, MiniJson.Write(o));
+                PlayerPrefs.Save();
+            });
+        }
+
+        /// <summary>Reprend la derniere session. Une sauvegarde abimee ou d'une autre version des niveaux est ignoree.</summary>
+        private static void Load()
+        {
+            string json = PlayerPrefs.GetString(StatePref, "");
+            if (string.IsNullOrEmpty(json) || !(MiniJson.Read(json) is Dictionary<string, object> o)) return;
+            int max = Levels.Length - 1;
+            level = Mathf.Clamp(MiniJson.Int(o, "level"), 0, max);
+            points = Mathf.Clamp(MiniJson.Int(o, "points"), 0, PointsPerLevel - 1);
+            streak = Math.Max(0, MiniJson.Int(o, "streak"));
+
+            // l'enigme en cours, seulement si elle tient encore avec les regles du niveau
+            int pl = MiniJson.Int(o, "puzzleLevel");
+            if (pl < 0 || pl > max) return;
+            var spec = Levels[pl].Spec;
+            var hs = new HashSet<int>(MiniJson.List(o, "hackers").Select(ToInt));
+            if (hs.Count != spec.Hackers || hs.Any(h => h < 0 || h >= spec.Players)) return;
+            var ns = new List<HuntPuzzle.Node>();
+            foreach (var item in MiniJson.List(o, "nodes"))
+            {
+                if (!(item is Dictionary<string, object> d)) return;
+                var team = MiniJson.List(d, "team").Select(ToInt).ToArray();
+                if (team.Length == 0 || team.Any(p => p < 0 || p >= spec.Players)) return;
+                ns.Add(new HuntPuzzle.Node { Team = team, Hacks = MiniJson.Int(d, "hacks") });
+            }
+            if (ns.Count == 0) return;
+
+            puzzleLevel = pl;
+            hackers = hs;
+            nodes = ns;
+            answered = MiniJson.Bool(o, "answered");
+            lastWin = MiniJson.Bool(o, "win");
+            marks.Clear();
+            foreach (var item in MiniJson.List(o, "marks"))
+                if (item is List<object> kv && kv.Count == 2)
+                {
+                    int p = ToInt(kv[0]), m = ToInt(kv[1]);
+                    if (p >= 0 && p < spec.Players && (m == MarkHacker || m == MarkAgent)) marks[p] = m;
+                }
+        }
+
+        private static int ToInt(object v) => v is long l ? (int)l : v is double d ? (int)d : -1;
 
         /// <summary>"Loading" s'affiche, et l'enigme se genere deux images plus tard (le temps que l'ecran se mette a jour).</summary>
         private static void RequestPuzzle()
@@ -147,9 +234,12 @@ namespace QualityOfLife
         /// <summary>Clic gauche : hacker (un second clic retire la marque).</summary>
         private static void LeftClick(int p)
         {
+            // Mac : Ctrl+clic est le clic droit habituel (souris a un bouton, trackpad)
+            if (IsMac && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) { RightClick(p); return; }
             if (answered) return;
             if (Mark(p) == MarkHacker) marks.Remove(p);
             else if (HackersMarked < Cur.Hackers) marks[p] = MarkHacker;
+            Save();
             Draw();
         }
 
@@ -159,6 +249,7 @@ namespace QualityOfLife
             if (answered) return;
             if (Mark(p) == MarkAgent) marks.Remove(p);
             else marks[p] = MarkAgent;
+            Save();
             Draw();
         }
 
@@ -181,6 +272,7 @@ namespace QualityOfLife
                 points = 0;
                 if (level > 0) level--;
             }
+            Save();
             Draw();
         }
 
@@ -198,7 +290,9 @@ namespace QualityOfLife
             // bandeau : titre (on deplace la fenetre par lui), niveau et sa progression
             var head = UIKit.Image(panel, "Head", Theme.GameSprite("whitepixel"), Theme.Hex("#1A1A1A"), true);
             head.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -4f), new Vector2(W - 8f, 52f));
-            head.gameObject.AddComponent<QolDragHandle>().Target = panel;
+            var drag = head.gameObject.AddComponent<QolDragHandle>();
+            drag.Target = panel;
+            drag.OnMove = KeepOnScreen;
             var title = UIKit.Text(head.transform, "Title", "HACKER HUNT", 36, HackedColor, TextAnchor.MiddleLeft);
             title.rectTransform.Place(new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(260f, 46f));
             levelBadge = UIKit.Image(head.transform, "Level", Theme.GameSprite("whitepixel"), Color.white);
@@ -225,6 +319,16 @@ namespace QualityOfLife
             checkButton = UIKit.FlatButton(panel, "Check", "CHECK", 26, Theme.Hex("#3A3A3A"), Theme.White, Check);
             ((RectTransform)checkButton.transform).Place(new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 18f), new Vector2(240f, 46f));
             panel.gameObject.SetActive(false);
+        }
+
+        /// <summary>La fenetre reste entiere dans l'ecran du jeu (deplacee ou agrandie), sinon on pourrait la perdre.</summary>
+        private static void KeepOnScreen()
+        {
+            if (panel == null || !(panel.parent is RectTransform parent)) return;
+            Vector2 room = (parent.rect.size - panel.rect.size) / 2f;
+            room = Vector2.Max(room, Vector2.zero); // plus grande que l'ecran : centree
+            var pos = panel.anchoredPosition;
+            panel.anchoredPosition = new Vector2(Mathf.Clamp(pos.x, -room.x, room.x), Mathf.Clamp(pos.y, -room.y, room.y));
         }
 
         private static void Clear(RectTransform box)
@@ -304,13 +408,14 @@ namespace QualityOfLife
                     UIKit.Text(chip.transform, "N", Name(p), 20, Color.black, TextAnchor.MiddleCenter).rectTransform.Stretch();
                     MarkIcon(chip.transform, Mark(p), 16f);
                 }
-                string res = hacked ? "<color=#ED1C25>HACKED</color>  <color=#8A8A8A>" + nd.Hacks + " hack" + (nd.Hacks > 1 ? "s" : "") + "</color>"
+                string res = hacked ? "<color=#ED1C25>" + nd.Hacks + " HACKER" + (nd.Hacks > 1 ? "S" : "") + " DETECTED</color>"
                     : "<color=#1DA61D>SECURED</color>";
                 UIKit.Text(row, "Result", res, 22, Theme.White, TextAnchor.MiddleRight)
-                    .rectTransform.Place(new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(240f, RowH));
+                    .rectTransform.Place(new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(300f, RowH));
             }
             // la fenetre suit le nombre de noeuds
             panel.sizeDelta = new Vector2(W, NodesTop + h + 220f);
+            KeepOnScreen();
 
             // joueurs : clic gauche hacker, clic droit agent ; apres la reponse, les vrais hackers sont encadres de rouge
             Clear(playersBox);
