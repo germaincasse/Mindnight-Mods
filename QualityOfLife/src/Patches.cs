@@ -168,6 +168,6 @@ namespace QualityOfLife
             }
         }
 
-        private static bool Prefix() => !InputGuard.BlockGame();
+        private static bool Prefix(MonoBehaviour __instance) => !InputGuard.BlockGame(__instance);
     }
 }

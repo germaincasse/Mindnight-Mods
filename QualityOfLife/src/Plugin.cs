@@ -16,7 +16,7 @@ namespace QualityOfLife
         public const string Guid = "plimpton.mindnight.qualityoflife";
         public const string Name = "Quality Of Life"; // nom affiche (fichiers et dossiers : QualityOfLife)
         public const string Author = "Plimpton";
-        public const string Version = "8.2";
+        public const string Version = "8.5";
     }
 
     [BepInPlugin(ModInfo.Guid, "QualityOfLife", ModInfo.Version)]

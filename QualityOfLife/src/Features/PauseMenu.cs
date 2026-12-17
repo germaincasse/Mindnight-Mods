@@ -44,7 +44,7 @@ namespace QualityOfLife
     {
         private static bool Prefix(PlayManager __instance)
         {
-            if (!Settings.ModPauseMenu.Value || InputGuard.BlockGame() || !Input.GetButtonDown("Cancel")) return true;
+            if (!Settings.ModPauseMenu.Value || InputGuard.BlockGame(__instance) || !Input.GetButtonDown("Cancel")) return true;
             var chat = __instance.ui != null && __instance.ui.ChatControl != null ? __instance.ui.ChatControl.chatBox : null;
             if (chat == null || chat.IsInputActive) return true; // Echap ferme d'abord la saisie du chat, comme avant
             Features.Safe("pause menu", PauseMenu.Open);

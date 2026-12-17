@@ -15,16 +15,19 @@ namespace QualityOfLife
     /// NIGHTMARE (10 joueurs, 6 hackers). Deux bonnes reponses font monter d'un niveau, une erreur fait descendre.
     /// Clic gauche : hacker, clic droit (ou Ctrl+clic sur Mac) : agent (un second clic retire la marque).
     /// Le niveau, la serie et l'enigme en cours sont sauvegardes (PlayerPrefs) d'une session et d'une mise a jour a l'autre.
-    /// La fenetre se deplace par son bandeau ; tant qu'elle est ouverte, les touches ne vont plus au jeu. Echap la ferme.
+    /// La fenetre se deplace par son bandeau ; tant qu'elle est ouverte, les touches ne vont plus au jeu, sauf pour le chat.
+    /// Echap la ferme (si on ecrit dans le chat, Echap annule d'abord la saisie).
     /// </summary>
     internal static class MiniGame
     {
         private static readonly KeyCode Toggle = (KeyCode)289; // secret
-        // second raccourci, Option+H (Alt+H) : sur Mac, F8 est la touche lecture/pause et le jeu ne la recoit qu'avec fn
-        private static readonly KeyCode Toggle2 = (KeyCode)104, Alt1 = (KeyCode)308, Alt2 = (KeyCode)307;
-        private static bool TogglePressed => Input.GetKeyDown(Toggle)
-            || (Input.GetKeyDown(Toggle2) && (Input.GetKey(Alt1) || Input.GetKey(Alt2)));
+        // second raccourci, Ctrl+G (ou Cmd+G sur Mac) : sur Mac, F8 est la touche lecture/pause et le jeu ne la recoit qu'avec fn.
+        // Pas de H ni de S : en mission, le jeu hackerait ou securiserait.
+        private static readonly KeyCode Toggle2 = (KeyCode)103;
         private static bool IsMac => Application.platform == RuntimePlatform.OSXPlayer;
+        private static bool Ctrl => Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+        private static bool Cmd => IsMac && (Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand));
+        private static bool TogglePressed => Input.GetKeyDown(Toggle) || (Input.GetKeyDown(Toggle2) && (Ctrl || Cmd));
         private const string BestPref = "qol_hh";
         private static int Best
         {
@@ -85,6 +88,7 @@ namespace QualityOfLife
 
         public static void Tick()
         {
+            HuntCode.Attach();
             if (TogglePressed && !InputGuard.Typing) ToggleWindow();
             if (loading && IsOpen && Time.frameCount > loadFrame + 1)
             {
@@ -115,6 +119,8 @@ namespace QualityOfLife
             panel.gameObject.SetActive(true);
             panel.SetAsLastSibling();
             KeepOnScreen();
+            Plugin.Log.LogInfo("HACKER HUNT: window opened.");
+            Features.Safe("mission hold", HuntCode.StopMissionHold);
             var es = EventSystem.current;
             if (es != null)
             {
@@ -235,7 +241,7 @@ namespace QualityOfLife
         private static void LeftClick(int p)
         {
             // Mac : Ctrl+clic est le clic droit habituel (souris a un bouton, trackpad)
-            if (IsMac && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) { RightClick(p); return; }
+            if (IsMac && Ctrl) { RightClick(p); return; }
             if (answered) return;
             if (Mark(p) == MarkHacker) marks.Remove(p);
             else if (HackersMarked < Cur.Hackers) marks[p] = MarkHacker;
