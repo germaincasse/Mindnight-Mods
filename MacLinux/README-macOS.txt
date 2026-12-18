@@ -20,6 +20,8 @@ INSTALL
 
 Open the launcher again any time to update, turn the mods off (vanilla), turn them back on, or uninstall.
 It updates itself and the mods every time you open it (from https://plimpmods.pages.dev).
+Close MINDNIGHT first: the mods can't be updated while the game is running.
+Starting the game from Steam does NOT update the mods: open PlimpMods when a new version is out.
 
 
 IF STEAM WAS OPEN
@@ -33,8 +35,12 @@ The launcher asks you to close Steam and click Retry, or to set the launch optio
 SOMETHING DOESN'T WORK?
 -----------------------
 - Open the launcher again: every line marked [--] says what to do.
+- The mods don't update: download PlimpMods again from https://plimpmods.pages.dev and open the new one
+  (PlimpMods downloaded before November 25, 2026 can't update itself).
 - Terminal version (same steps, with details):
       bash PlimpMods.app/Contents/Resources/install.sh
+- The launcher writes what it does in ~/Library/Logs/PlimpMods.log (Finder: Go > Go to Folder, paste
+  ~/Library/Logs). Send this file if you ask for help.
 - BepInEx writes a log in <your MINDNIGHT folder>/BepInEx/LogOutput.log.
 - Steam won't start the game after an uninstall: clear the launch option in Steam.
 

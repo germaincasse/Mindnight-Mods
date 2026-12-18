@@ -35,7 +35,10 @@ The launcher asks you to close Steam and click Retry, or to set the launch optio
 SOMETHING DOESN'T WORK?
 -----------------------
 - Open the launcher again: every line marked [--] says what to do.
+- The mods don't update: close MINDNIGHT first; if that's not it, download PlimpMods again from
+  https://plimpmods.pages.dev (PlimpMods downloaded before November 25, 2026 can't update itself).
 - Terminal version (same steps, with details):   bash files/install.sh
+- The launcher writes what it does in ~/.cache/plimpmods/plimpmods.log. Send this file if you ask for help.
 - Nothing happens on double-click: run   chmod +x PlimpMods.sh   then try again,
   or use the terminal version.
 - BepInEx writes a log in <your MINDNIGHT folder>/BepInEx/LogOutput.log.

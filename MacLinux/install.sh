@@ -12,11 +12,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # Dossier du paquet telecharge (BepInEx et mods livres avec) : celui du script, ou celui d'origine quand c'est une
 # version plus recente du script, telechargee depuis le site, qui tourne.
 PKG="${PLIMPMODS_HERE:-$HERE}"
-SITE="https://plimpmods.pages.dev"
+SITE="${PLIMPMODS_TEST_SITE:-https://plimpmods.pages.dev}"   # variable de test seulement
 RELEASE_TAG="__TAG__"
 QOL_SHA="__QOL_SHA__"
 MOREGAMEMODES_SHA="__MOREGAMEMODES_SHA__"
 UPDATE_PROBLEM=""
+UPDATED=""          # mods mis a jour a cette ouverture
+UPDATE_WAITING=""   # mods en retard, pas mis a jour parce que le jeu est ouvert
 BEPINEX_VERSION="__BEPINEX_VERSION__"
 QOL_VERSION="__QOL_VERSION__"
 MOREGAMEMODES_VERSION="__MOREGAMEMODES_VERSION__"
@@ -285,11 +287,27 @@ set_script_value() { sed "s|^$2=.*|$2=\"$3\"|" "$1" > "$1.tmp" && mv "$1.tmp" "$
 script_value() { sed -n "s/^$2=\"\(.*\)\"/\1/p" "$1" | head -n 1; }
 mod_version() { [ -f "$1/version.txt" ] && cat "$1/version.txt" || printf '?'; }
 
+# version_gt a b : vrai si a est une version plus recente que b (8.10 > 8.9 ; "?" compte pour 0)
+version_gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = "$1" ]; }
+
 # ------------------------------------------------------------------ mises a jour (site plimpmods.pages.dev)
 
 cache_dir() {
     case "$PLATFORM" in macos) printf '%s' "$HOME/Library/Caches/PlimpMods" ;; *) printf '%s' "${XDG_CACHE_HOME:-$HOME/.cache}/plimpmods" ;; esac
 }
+
+# Journal, pour comprendre une mise a jour ratee chez un joueur (il peut l'envoyer) : macOS ~/Library/Logs/PlimpMods.log
+log_file() {
+    case "$PLATFORM" in macos) printf '%s' "$HOME/Library/Logs/PlimpMods.log" ;; *) printf '%s' "$(cache_dir)/plimpmods.log" ;; esac
+}
+log() {
+    local f; f="$(log_file)"
+    mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
+    [ -f "$f" ] && [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt 300000 ] && mv -f "$f" "$f.old" 2>/dev/null
+    printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$f" 2>/dev/null
+    return 0
+}
+LOG_HINT="details in $( [ "$PLATFORM" = macos ] && printf '~/Library/Logs/PlimpMods.log' || printf '~/.cache/plimpmods/plimpmods.log')"
 
 fetch() {   # url fichier : 10 s pour se connecter, 2 min au plus
     if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 10 --max-time 120 -o "$2" "$1"
@@ -298,8 +316,9 @@ fetch() {   # url fichier : 10 s pour se connecter, 2 min au plus
 }
 
 sha256_of() {
-    if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
-    elif command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    # par l'entree standard : le nom du fichier ne peut pas changer la sortie (un "\" en tete si le chemin en contient)
+    if command -v shasum >/dev/null 2>&1; then shasum -a 256 < "$1" | cut -d' ' -f1
+    elif command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1" | cut -d' ' -f1
     else printf ''; fi
 }
 
@@ -309,18 +328,32 @@ sha_ok() {   # fichier empreinte : vrai si elle correspond (ou si aucun outil ne
 }
 
 # Lanceur toujours a jour : on telecharge le script de la derniere release ; s'il est plus recent, c'est lui qui tourne
-# (avec les fichiers du paquet d'origine). Sans reseau, on continue avec celui-ci.
+# (avec les fichiers du paquet d'origine). Sans reseau, on continue avec celui-ci. Chaque echec est dit au joueur.
 self_update() {
-    [ -n "${PLIMPMODS_UPDATED:-}" ] && return 0
-    local dir tag; dir="$(cache_dir)"; mkdir -p "$dir" 2>/dev/null || return 0
-    if ! fetch "$SITE/install.sh" "$dir/install.sh.download"; then
-        rm -f "$dir/install.sh.download"; UPDATE_PROBLEM="the update server can't be reached"; return 0
+    if [ -n "${PLIMPMODS_UPDATED:-}" ]; then log "running the downloaded launcher $RELEASE_TAG (package: $PKG)"; return 0; fi
+    log "launcher $RELEASE_TAG started ($HERE), bash $BASH_VERSION, $(uname -sr 2>/dev/null)"
+    local dir tag; dir="$(cache_dir)"
+    if ! mkdir -p "$dir" 2>/dev/null; then
+        UPDATE_PROBLEM="the folder $dir can't be created"; log "launcher update: $UPDATE_PROBLEM"; return 0
     fi
-    tag="$(sed -n 's/^RELEASE_TAG="\(.*\)"/\1/p' "$dir/install.sh.download" | head -n 1)"
-    if [ -z "$tag" ] || [ "$tag" = "$RELEASE_TAG" ]; then rm -f "$dir/install.sh.download"; return 0; fi
-    mv -f "$dir/install.sh.download" "$dir/install.sh" && chmod +x "$dir/install.sh" || return 0
+    if ! fetch "$SITE/install.sh" "$dir/install.sh.download"; then
+        rm -f "$dir/install.sh.download"; UPDATE_PROBLEM="the update server can't be reached"; log "launcher update: $UPDATE_PROBLEM"; return 0
+    fi
+    tag="$(sed -n 's/^RELEASE_TAG="\([^"]*\)".*/\1/p' "$dir/install.sh.download" | head -n 1)"
+    if [ -z "$tag" ]; then
+        rm -f "$dir/install.sh.download"; UPDATE_PROBLEM="the update server sent an unreadable launcher"; log "launcher update: $UPDATE_PROBLEM"; return 0
+    fi
+    if [ "$tag" = "$RELEASE_TAG" ]; then rm -f "$dir/install.sh.download"; log "launcher up to date ($tag)"; return 0; fi
+    # le nouveau script doit pouvoir tourner ici (bash 3.2 sur macOS) : sinon on garde celui-ci plutot que de planter
+    if ! "${BASH:-bash}" -n "$dir/install.sh.download" 2>/dev/null; then
+        rm -f "$dir/install.sh.download"; UPDATE_PROBLEM="the launcher update $tag can't run on this system"; log "launcher update: $UPDATE_PROBLEM"; return 0
+    fi
+    if ! { mv -f "$dir/install.sh.download" "$dir/install.sh" && chmod +x "$dir/install.sh"; }; then
+        UPDATE_PROBLEM="the launcher update can't be saved in $dir"; log "launcher update: $UPDATE_PROBLEM"; return 0
+    fi
+    log "launcher updated: $RELEASE_TAG -> $tag"
     export PLIMPMODS_UPDATED=1 PLIMPMODS_HERE="$PKG"
-    exec bash "$dir/install.sh" "$@"
+    exec "${BASH:-bash}" "$dir/install.sh" "$@"
 }
 
 # Chemin d'une DLL de mod verifiee : celle du paquet si c'est la bonne version, sinon telechargee depuis le site.
@@ -338,36 +371,57 @@ mod_file() {   # nom version empreinte
 }
 
 install_mod() {   # nom version empreinte : copie la DLL (et sa version) dans le dossier du mod
-    local src rc; src="$(mod_file "$1" "$2" "$3")"; rc=$?
-    [ $rc -eq 1 ] && return 1
-    mkdir -p "$GAME/BepInEx/plugins/$1"
-    cp -f "$src" "$GAME/BepInEx/plugins/$1/$1.dll" || return 1
-    if [ $rc -eq 2 ]; then
-        UPDATE_PROBLEM="$1 v$2 could not be downloaded"; return 2
+    local src rc have dest="$GAME/BepInEx/plugins/$1"; have="$(mod_version "$dest")"
+    if [ -f "$dest/$1.dll" ] && version_gt "$have" "$2"; then
+        log "$1: v$have installed is newer than v$2, kept"; return 0   # jamais de retour a une ancienne version
     fi
+    src="$(mod_file "$1" "$2" "$3")"; rc=$?
+    if [ $rc -eq 1 ]; then log "$1 v$2: no file to install (download failed, none in the package)"; return 1; fi
+    if [ $rc -eq 2 ]; then
+        UPDATE_PROBLEM="$(mod_name "$1") v$2 could not be downloaded"
+        # la copie du paquet peut etre plus ancienne que celle installee : elle ne sert que s'il n'y en a pas
+        if [ -f "$dest/$1.dll" ]; then log "$1 v$2: download failed, v$have kept"; return 2; fi
+        log "$1 v$2: download failed, the package copy is installed"
+    fi
+    mkdir -p "$dest"
+    if ! cp -f "$src" "$dest/$1.dll"; then log "$1 v$2: copy to $dest failed"; return 1; fi
+    [ $rc -eq 2 ] && return 2   # version inconnue : pas de version.txt
     printf '%s' "$2" > "$GAME/BepInEx/plugins/$1/version.txt"
     [ "$PLATFORM" = "macos" ] && xattr -dr com.apple.quarantine "$GAME/BepInEx/plugins/$1" 2>/dev/null
+    log "$1: v$have -> v$2 installed"
     return 0
 }
 
 # A chaque ouverture : les mods installes passent a la derniere version (mises a jour obligatoires).
 auto_update_mods() {
     [ -n "${GAME:-}" ] || return 0
-    game_running && return 0
-    local d="$GAME/BepInEx/plugins" updated=""
-    if [ -f "$d/QualityOfLife/QualityOfLife.dll" ] && [ "$(mod_version "$d/QualityOfLife")" != "$QOL_VERSION" ]; then
-        install_mod QualityOfLife "$QOL_VERSION" "$QOL_SHA" && updated="$updated Quality Of Life v$QOL_VERSION,"
+    local d="$GAME/BepInEx/plugins" todo="" m v
+    [ -f "$d/QualityOfLife/QualityOfLife.dll" ] && [ "$(mod_version "$d/QualityOfLife")" != "$QOL_VERSION" ] && todo="$todo QualityOfLife"
+    [ -f "$d/MoreGamemodes/MoreGamemodes.dll" ] && [ "$(mod_version "$d/MoreGamemodes")" != "$MOREGAMEMODES_VERSION" ] && todo="$todo MoreGamemodes"
+    if [ -z "$todo" ]; then log "mods up to date (Quality Of Life v$QOL_VERSION, More Game Modes v$MOREGAMEMODES_VERSION)"; return 0; fi
+    if game_running; then
+        UPDATE_WAITING="$todo"; log "mods to update:$todo, but MINDNIGHT is running: not updated"; return 0
     fi
-    if [ -f "$d/MoreGamemodes/MoreGamemodes.dll" ] && [ "$(mod_version "$d/MoreGamemodes")" != "$MOREGAMEMODES_VERSION" ]; then
-        install_mod MoreGamemodes "$MOREGAMEMODES_VERSION" "$MOREGAMEMODES_SHA" && updated="$updated More Game Modes v$MOREGAMEMODES_VERSION,"
-    fi
-    [ -n "$updated" ] && ui_notify "Mods updated:${updated%,}"
+    for m in $todo; do
+        case "$m" in
+            QualityOfLife) v="$QOL_VERSION"; install_mod QualityOfLife "$QOL_VERSION" "$QOL_SHA" ;;
+            MoreGamemodes) v="$MOREGAMEMODES_VERSION"; install_mod MoreGamemodes "$MOREGAMEMODES_VERSION" "$MOREGAMEMODES_SHA" ;;
+        esac
+        case $? in
+            0) [ "$(mod_version "$d/$m")" = "$v" ] && UPDATED="$UPDATED$(mod_name "$m") v$v, " ;;
+            1) [ -n "$UPDATE_PROBLEM" ] || UPDATE_PROBLEM="$(mod_name "$m") v$v could not be installed" ;;
+        esac
+    done
+    UPDATED="${UPDATED%, }"
+    [ -n "$UPDATED" ] && ui_notify "Mods updated: $UPDATED"
     return 0
 }
 
+mod_name() { case "$1" in QualityOfLife) printf 'Quality Of Life' ;; MoreGamemodes) printf 'More Game Modes' ;; *) printf '%s' "$1" ;; esac; }
+
 update_problem_text() {
     [ -n "$UPDATE_PROBLEM" ] || return 0
-    printf 'Could not update: %s. You can still play with the mods you have, or download the latest version yourself: %s' "$UPDATE_PROBLEM" "$SITE"
+    printf 'Could not update: %s (%s). You can still play with the mods you have, or download the latest PlimpMods yourself: %s' "$UPDATE_PROBLEM" "$LOG_HINT" "$SITE"
 }
 
 # ------------------------------------------------------------------ diagnostic
@@ -378,6 +432,11 @@ build_status() {
     add_ok()  { STATUS="$STATUS[OK]  $1"$'\n'; }
     add_bad() { STATUS="$STATUS[--]  $1"$'\n'; PROBLEMS=$((PROBLEMS + 1)); }
     add_tip() { STATUS="$STATUS        -> $1"$'\n'; }
+    # mod_status nom installee derniere : en retard = probleme ; plus recente que ce launcher = rien a faire
+    mod_status() {
+        if [ "$2" = "$3" ] || version_gt "$2" "$3"; then add_ok "$1 v$2 installed."
+        else add_bad "$1 v$2 installed, v$3 is out."; add_tip "Choose 'Install / update'."; fi
+    }
     if [ -z "${GAME:-}" ]; then add_bad "MINDNIGHT not found."; return; fi
     add_ok "MINDNIGHT found: $GAME"
     if [ -f "$GAME/BepInEx/core/BepInEx.dll" ] && [ -f "$GAME/run_bepinex.sh" ] && [ -f "$GAME/$DOORSTOP_LIB" ]; then
@@ -387,13 +446,14 @@ build_status() {
         add_bad "BepInEx (the mod loader) is not installed."; add_tip "Choose 'Install / update'."
     fi
     local d="$GAME/BepInEx/plugins"
+    if [ -n "$UPDATE_WAITING" ]; then
+        add_bad "MINDNIGHT is running, so the mods could not be updated."; add_tip "Close MINDNIGHT, then open PlimpMods again."
+    fi
     if [ -f "$d/QualityOfLife/QualityOfLife.dll" ]; then
-        add_ok "Quality Of Life v$(mod_version "$d/QualityOfLife") installed."
-        [ "$(mod_version "$d/QualityOfLife")" != "$QOL_VERSION" ] && add_tip "This package has v$QOL_VERSION: 'Install / update' updates it."
+        mod_status "Quality Of Life" "$(mod_version "$d/QualityOfLife")" "$QOL_VERSION"
     else STATUS="$STATUS[  ]  Quality Of Life is not installed (this package: v$QOL_VERSION)."$'\n'; fi
     if [ -f "$d/MoreGamemodes/MoreGamemodes.dll" ]; then
-        add_ok "More Game Modes v$(mod_version "$d/MoreGamemodes") installed."
-        [ "$(mod_version "$d/MoreGamemodes")" != "$MOREGAMEMODES_VERSION" ] && add_tip "This package has v$MOREGAMEMODES_VERSION: 'Install / update' updates it."
+        mod_status "More Game Modes" "$(mod_version "$d/MoreGamemodes")" "$MOREGAMEMODES_VERSION"
     else STATUS="$STATUS[  ]  More Game Modes is not installed (optional, this package: v$MOREGAMEMODES_VERSION)."$'\n'; fi
     if [ -d "$d/Payload" ]; then   # ancien nom de More Game Modes
         add_bad "The old Payload mod (now part of More Game Modes) is still installed."; add_tip "'Install / update' removes it."
@@ -536,8 +596,10 @@ if [ -z "$GAME" ] && [ -n "$GUI" ]; then
 fi
 [ -n "$GAME" ] || die "MINDNIGHT not found. Install it with Steam, or give its folder: bash install.sh --game \"/path/to/MINDNIGHT\""
 
+log "game: $GAME"
 [ "$ACTION" = "status" ] || auto_update_mods
 build_status
+log "status ($PROBLEMS to fix): $(printf '%s' "$STATUS" | tr '\n' '|')${UPDATE_PROBLEM:+ problem: $UPDATE_PROBLEM}"
 case "$ACTION" in
     status) print_status ;;
     install) install_mods ;;
@@ -546,12 +608,16 @@ case "$ACTION" in
     disable) set_enabled 0 ;;
     *)
         [ -z "$GUI" ] && print_status
-        if [ "$PROBLEMS" -eq 0 ]; then header="Everything is ready: start MINDNIGHT from Steam."; else header="Something is not ready yet ($PROBLEMS). 'Install / update' fixes it."; fi
+        if [ "$PROBLEMS" -eq 0 ]; then header="Everything is ready: start MINDNIGHT from Steam."
+        elif [ -n "$UPDATE_WAITING" ]; then header="Close MINDNIGHT, then open PlimpMods again: it updates the mods."
+        else header="Something is not ready yet ($PROBLEMS). 'Install / update' fixes it."; fi
+        [ -n "$UPDATED" ] && header="Mods updated: $UPDATED.
+$header"
         [ -n "$UPDATE_PROBLEM" ] && header="$header
 
 $(update_problem_text)"
         if [ -n "$GUI" ]; then
-            menu_text="PlimpMods  -  Quality Of Life v$QOL_VERSION, More Game Modes v$MOREGAMEMODES_VERSION, BepInEx $BEPINEX_VERSION
+            menu_text="PlimpMods $RELEASE_TAG  -  Quality Of Life v$QOL_VERSION, More Game Modes v$MOREGAMEMODES_VERSION, BepInEx $BEPINEX_VERSION
 
 $STATUS
 $header"
